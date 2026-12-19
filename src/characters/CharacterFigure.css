@@ -48,7 +48,14 @@
   width: 100%;
   height: 100%;
   object-fit: contain;
+  object-position: center bottom;
   display: block;
+}
+
+.character-figure--xs .character-figure__img,
+.character-figure--sm .character-figure__img {
+  object-fit: cover;
+  object-position: center 12%;
 }
 
 /* Graceful missing-asset container: transparent-ready slot with accessible labels */

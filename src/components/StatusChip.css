@@ -1,0 +1,56 @@
+.status-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 28px;
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--r-chip);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.2;
+  border: 1px solid var(--border-subtle);
+  white-space: nowrap;
+}
+
+.status-chip--valid {
+  background-color: var(--blush);
+  color: var(--ink);
+  border-color: rgba(168, 54, 59, 0.28);
+}
+
+.status-chip--warm {
+  background-color: var(--coral);
+  color: var(--ink);
+  border-color: rgba(43, 26, 28, 0.2);
+}
+
+.status-chip--cold {
+  background-color: var(--ice);
+  color: var(--ink);
+  border-color: rgba(6, 106, 112, 0.35);
+}
+
+.status-chip--wheelchair {
+  background-color: var(--ice);
+  color: var(--ink);
+  border-color: var(--frost-700);
+}
+
+.status-chip--violation {
+  background-color: var(--coral-deep);
+  color: var(--ink);
+  border: 1.5px solid var(--ink);
+}
+
+.status-chip--info {
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+
+[data-theme='night'] .status-chip--cold,
+[data-theme='night'] .status-chip--wheelchair {
+  background-color: rgba(28, 255, 255, 0.14);
+  color: var(--frost);
+  border-color: var(--frost);
+}

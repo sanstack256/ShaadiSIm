@@ -1,0 +1,208 @@
+.character-figure {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border-radius: var(--r-card);
+  overflow: hidden;
+}
+
+.character-figure--xs {
+  width: 40px;
+  height: 40px;
+  border-radius: var(--r-input);
+}
+
+.character-figure--sm {
+  width: 72px;
+  height: 72px;
+  border-radius: var(--r-button);
+}
+
+.character-figure--md {
+  width: 112px;
+  height: 112px;
+}
+
+.character-figure--lg {
+  width: 184px;
+  height: 220px;
+}
+
+.character-figure--hero {
+  width: min(100%, 340px);
+  min-height: 360px;
+  border-radius: var(--r-panel);
+}
+
+.character-figure__stage {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.character-figure__img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+/* Graceful missing-asset container: transparent-ready slot with accessible labels */
+.character-figure__fallback {
+  width: 100%;
+  height: 100%;
+  padding: var(--space-3);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  text-align: center;
+  border: 1.5px dashed var(--border-strong);
+  border-radius: inherit;
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+}
+
+.character-figure--xs .character-figure__fallback,
+.character-figure--sm .character-figure__fallback {
+  padding: var(--space-1);
+  gap: var(--space-1);
+}
+
+.character-figure__fallback--warm {
+  background: radial-gradient(
+    circle at 50% 25%,
+    rgba(255, 102, 109, 0.2),
+    var(--bg-surface) 72%
+  );
+}
+
+.character-figure__fallback--blush {
+  background: radial-gradient(
+    circle at 50% 25%,
+    rgba(251, 190, 191, 0.35),
+    var(--bg-surface) 72%
+  );
+}
+
+.character-figure__fallback--cold {
+  background: radial-gradient(
+    circle at 50% 25%,
+    rgba(181, 245, 244, 0.38),
+    var(--bg-surface) 72%
+  );
+}
+
+[data-theme='night'] .character-figure__fallback--cold {
+  background: radial-gradient(
+    circle at 50% 25%,
+    rgba(28, 255, 255, 0.16),
+    var(--night-2) 72%
+  );
+}
+
+.character-figure__monogram {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--r-pill);
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: var(--t-body);
+  background-color: var(--blush);
+  color: var(--ink);
+  border: 1px solid var(--border-subtle);
+}
+
+.character-figure--xs .character-figure__monogram {
+  width: 28px;
+  height: 28px;
+  font-size: var(--t-micro);
+}
+
+.character-figure--sm .character-figure__monogram {
+  width: 34px;
+  height: 34px;
+  font-size: var(--t-small);
+}
+
+.character-figure--hero .character-figure__monogram {
+  width: 72px;
+  height: 72px;
+  font-size: var(--t-h2);
+}
+
+.character-figure__monogram--cold {
+  background-color: var(--ice);
+  color: var(--ink);
+}
+
+.character-figure__name {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: var(--t-small);
+  line-height: 1.2;
+}
+
+.character-figure--hero .character-figure__name {
+  font-size: var(--t-h3);
+}
+
+.character-figure__role {
+  font-size: var(--t-micro);
+  color: var(--text-secondary);
+  max-width: 22ch;
+}
+
+.character-figure__expression-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 2px var(--space-2);
+  border-radius: var(--r-pill);
+  font-size: var(--t-micro);
+  font-weight: 600;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-subtle);
+  color: var(--text-primary);
+}
+
+.character-figure__expression-pill--happy {
+  background-color: var(--blush);
+  color: var(--ink);
+}
+
+.character-figure__expression-pill--worried {
+  background-color: var(--ice);
+  color: var(--ink);
+}
+
+.character-figure__slot-note {
+  font-size: var(--t-micro);
+  color: var(--text-secondary);
+  opacity: 0.85;
+}
+
+.character-figure__badge {
+  position: absolute;
+  bottom: var(--space-2);
+  right: var(--space-2);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 2px var(--space-2);
+  border-radius: var(--r-chip);
+  font-size: var(--t-micro);
+  font-weight: 600;
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--sh-1);
+}

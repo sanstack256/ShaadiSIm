@@ -1,0 +1,156 @@
+.meera-coach {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-3);
+}
+
+.meera-coach--floating {
+  position: fixed;
+  right: var(--space-6);
+  bottom: var(--space-6);
+  z-index: var(--z-coach);
+}
+
+.meera-coach--docked {
+  position: relative;
+  width: 100%;
+  align-items: stretch;
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.meera-coach__bubble {
+  position: relative;
+  max-width: 280px;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--r-card);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--sh-2);
+  color: var(--text-primary);
+}
+
+.meera-coach--docked .meera-coach__bubble {
+  max-width: 100%;
+}
+
+.meera-coach__bubble-text {
+  font-family: var(--font-note);
+  font-size: var(--t-note);
+  line-height: var(--lh-note);
+}
+
+.meera-coach__bubble-actions {
+  margin-top: var(--space-2);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.meera-coach__trigger-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-3);
+}
+
+.meera-coach--docked .meera-coach__trigger-row {
+  justify-content: space-between;
+}
+
+.meera-coach__meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: left;
+}
+
+.meera-coach__label {
+  font-size: var(--t-small);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.meera-coach__sub {
+  font-size: var(--t-micro);
+  color: var(--text-secondary);
+}
+
+.meera-coach__avatar-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-card);
+  background-color: var(--bg-surface);
+  box-shadow: var(--sh-2);
+  cursor: pointer;
+  transition: transform var(--d-micro) var(--ease-out),
+    box-shadow var(--d-micro) var(--ease-out);
+}
+
+.meera-coach__avatar-btn:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--sh-3);
+}
+
+.meera-coach__menu {
+  width: min(260px, calc(100vw - 32px));
+  padding: var(--space-3);
+  border-radius: var(--r-card);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--sh-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.meera-coach--docked .meera-coach__menu {
+  width: 100%;
+}
+
+.meera-coach__menu-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: var(--t-small);
+  font-weight: 600;
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.meera-coach__menu-item {
+  width: 100%;
+  min-height: 44px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-input);
+  background-color: var(--bg-page);
+  color: var(--text-primary);
+  font-size: var(--t-small);
+  font-weight: 500;
+  text-align: left;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  cursor: pointer;
+  transition: transform var(--d-micro) var(--ease-out),
+    background-color var(--d-micro) var(--ease-out);
+}
+
+.meera-coach__menu-item:hover {
+  background-color: var(--blush);
+  color: var(--ink);
+  transform: translateY(-1px);
+}
+
+@media (max-width: 768px) {
+  .meera-coach--floating {
+    right: var(--space-4);
+    bottom: var(--space-4);
+  }
+}

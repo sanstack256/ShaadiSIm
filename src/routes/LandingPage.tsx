@@ -21,7 +21,7 @@ export function LandingPage() {
   const [heroMeeraExpression, setHeroMeeraExpression] =
     useState<CharacterExpression>('neutral');
   const [selectedCharacterId, setSelectedCharacterId] =
-    useState<CharacterId>('kamla-dadi');
+    useState<CharacterId>('balbir-uncle');
   const [selectedExpression, setSelectedExpression] =
     useState<CharacterExpression>('neutral');
   const [architectureOpen, setArchitectureOpen] = useState(false);

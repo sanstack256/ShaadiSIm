@@ -32,7 +32,17 @@ Every external dependency and font used in ShaadiSim is listed below with its li
 | Inter | Application UI and body copy | SIL Open Font License 1.1 |
 | Kalam | Handwritten character coach annotations | SIL Open Font License 1.1 |
 
+## Backend Dependencies (`backend/package.json`)
+
+| Package | Purpose | Licence |
+|---|---|---|
+| `@aws-sdk/client-dynamodb`, `@aws-sdk/lib-dynamodb` | AWS SDK v3 DynamoDB client and DocumentClient | Apache-2.0 |
+| `@aws-sdk/client-sfn` | AWS SDK v3 Step Functions client | Apache-2.0 |
+| `@aws-sdk/client-ssm` | AWS SDK v3 Systems Manager Parameter Store client | Apache-2.0 |
+| `esbuild` | Fast TypeScript bundler for SAM Lambda artifacts | MIT |
+| `@types/aws-lambda`, `@types/node` | TypeScript definitions for AWS Lambda and Node.js 22 | MIT |
+
 ## Assets
 
 - `public/favicon.svg`: Original SVG created for ShaadiSim during Winter Hacks 2026.
-- Character illustrations: No third-party stock images or generated character placeholders are bundled. Drop-in slots in `src/assets/characters/` await original supplied illustrations.
+- Character illustrations in `assets/` & `src/assets/characters/` (`meera`, `balbir-uncle`, `gupta-ji`, `late-sharmas`): Team-supplied transparent PNG illustrations. Remaining characters (`kamla-dadi`, `prakash-uncle`, `farah`, `chintu`) use accessible fallback slots until supplied.

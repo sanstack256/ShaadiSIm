@@ -11,3 +11,13 @@ This file records AI tools used during the development of ShaadiSim, per Winter 
   - Implementing the centralised design-token system (`src/design-system/`), shared UI components (`src/components/`), character asset architecture (`src/characters/`), route shells (`src/routes/`), typed environment configuration (`src/config/env.ts`), and API client boundary (`src/api/client.ts`).
   - Writing foundational unit and component tests (`src/test/`) and initial project documentation (`README.md`, `THIRD_PARTY.md`, `DECISIONS.md`).
 - **Verification:** All generated code was verified locally via `npm run typecheck`, `npm run lint`, `npm run test`, and `npm run build`.
+
+## 2026-12-19 — Shared Deterministic Solver, Character Illustration Integration & AWS SAM Backend
+
+- **Tool:** Google Antigravity (Gemini)
+- **Used for:**
+  - Mapping team-supplied transparent PNG illustrations (`Meera`, `Balbir Uncle`, `Gupta ji`, `The Late Sharmas`) into `src/assets/characters/` and adjusting avatar crop framing in `CharacterFigure.css`.
+  - Implementing the pure deterministic shared solver (`shared/domain/types.ts`, `shared/solver/{prng,warmth,evaluate,solve,repair,index}.ts`) plus unit and 50/160/400-guest benchmark tests.
+  - Implementing the complete AWS SAM backend (`backend/template.yaml`, `backend/Makefile`, `backend/samconfig.toml`, 11 Lambda functions, 2 Step Functions Standard ASL workflows, HS256 signed session auth with SSM signing key retrieval, single-table DynamoDB OCC/idempotency layer, and unit tests).
+  - Extending `src/api/client.ts` and adding `src/api/executionService.ts` for dual local-preview and authoritative AWS API execution.
+- **Verification:** Verified locally with frontend `typecheck`, `lint`, `test` (unit + benchmarks + execution service), Vite `build`, backend `typecheck`, backend `test`, `sam validate --lint`, and `sam build --parallel`.

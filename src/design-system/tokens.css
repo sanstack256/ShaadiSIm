@@ -1,0 +1,162 @@
+/* ==========================================================================
+   ShaadiSim Centralised Design Tokens
+   Single source of truth for colours, typography, spacing, radii,
+   elevation, layout, and motion. Do not duplicate raw values in components.
+   ========================================================================== */
+
+:root {
+  /* Core palette */
+  --coral: #ff666d;
+  --coral-hover: #ff8086;
+  --frost: #1cffff;
+  --blush: #fbbebf;
+  --ice: #b5f5f4;
+  --coral-deep: #d3575b;
+
+  /* Structural neutrals & accessible inks */
+  --cream: #fbf7ef;
+  --paper: #fffdf8;
+  --cream-2: #f3ebdd;
+  --ink: #2b1a1c;
+  --ink-soft: #6b5558;
+  --coral-700: #a8363b;
+  --frost-700: #066a70;
+
+  /* Dark simulator theme ("Control Room") */
+  --night: #12171c;
+  --night-2: #1b222a;
+  --night-ink: #f4f7fa;
+  --night-ink-soft: #b2c2cf;
+  --night-border: rgba(181, 245, 244, 0.18);
+
+  /* Semantic surface & text bindings (light default) */
+  --bg-page: var(--cream);
+  --bg-surface: var(--paper);
+  --bg-subtle: var(--cream-2);
+  --text-primary: var(--ink);
+  --text-secondary: var(--ink-soft);
+  --text-warm-link: var(--coral-700);
+  --text-cold-accent: var(--frost-700);
+  --border-subtle: rgba(43, 26, 28, 0.1);
+  --border-strong: rgba(43, 26, 28, 0.18);
+  --backdrop: rgba(43, 26, 28, 0.45);
+  --focus-ring: var(--frost-700);
+
+  /* Typography families */
+  --font-display: 'Fraunces', Georgia, 'Times New Roman', serif;
+  --font-ui: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-note: 'Kalam', 'Segoe Print', cursive;
+
+  /* Fluid responsive typography scale */
+  --t-hero: clamp(2.75rem, 1.5rem + 5vw, 6rem);
+  --t-h1: clamp(2.25rem, 1.5rem + 3vw, 4rem);
+  --t-h2: clamp(1.5rem, 1.2rem + 1.2vw, 2.25rem);
+  --t-h3: 1.25rem;
+  --t-body: 1rem;
+  --t-small: 0.875rem;
+  --t-micro: 0.75rem;
+  --t-note: 1.125rem;
+
+  /* Line heights */
+  --lh-hero: 1.02;
+  --lh-h1: 1.08;
+  --lh-h2: 1.15;
+  --lh-h3: 1.3;
+  --lh-body: 1.55;
+  --lh-small: 1.45;
+  --lh-micro: 1.3;
+  --lh-note: 1.3;
+
+  /* Spacing scale (4px base unit) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+  --space-16: 64px;
+  --space-24: 96px;
+  --space-32: 128px;
+
+  /* Radii */
+  --r-chip: 8px;
+  --r-tooltip: 10px;
+  --r-input: 12px;
+  --r-button: 14px;
+  --r-card: 20px;
+  --r-panel: 24px;
+  --r-pill: 999px;
+
+  /* Elevation & glows (warm ink tint, never cold grey) */
+  --sh-1: 0 1px 2px rgba(43, 26, 28, 0.08);
+  --sh-2: 0 6px 20px rgba(43, 26, 28, 0.1);
+  --sh-3: 0 16px 48px rgba(43, 26, 28, 0.16);
+  --glow-warm: 0 0 32px rgba(255, 102, 109, 0.45);
+  --glow-cold: 0 0 32px rgba(28, 255, 255, 0.5);
+
+  /* Layout metrics */
+  --container-max: 1200px;
+  --nav-height: 64px;
+  --gutter: 24px;
+
+  /* Motion timings */
+  --d-micro: 120ms;
+  --d-small: 200ms;
+  --d-med: 320ms;
+  --d-large: 560ms;
+  --d-scene: 900ms;
+
+  /* Easing curves */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in: cubic-bezier(0.64, 0, 0.78, 0);
+  --ease-inout: cubic-bezier(0.65, 0, 0.35, 1);
+
+  /* Z-index layers */
+  --z-base: 1;
+  --z-sticky: 20;
+  --z-dock: 30;
+  --z-coach: 40;
+  --z-tooltip: 50;
+  --z-toast: 60;
+  --z-modal: 70;
+}
+
+/* Dark simulator scope ("Control Room") */
+[data-theme='night'] {
+  --bg-page: var(--night);
+  --bg-surface: var(--night-2);
+  --bg-subtle: rgba(255, 255, 255, 0.05);
+  --text-primary: var(--night-ink);
+  --text-secondary: var(--night-ink-soft);
+  --text-warm-link: var(--blush);
+  --text-cold-accent: var(--frost);
+  --border-subtle: var(--night-border);
+  --border-strong: rgba(28, 255, 255, 0.35);
+  --focus-ring: var(--frost);
+}
+
+@media (max-width: 768px) {
+  :root {
+    --gutter: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --d-micro: 120ms;
+    --d-small: 120ms;
+    --d-med: 120ms;
+    --d-large: 120ms;
+    --d-scene: 120ms;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+}

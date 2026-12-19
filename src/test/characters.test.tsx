@@ -55,17 +55,24 @@ describe('Character asset architecture', () => {
   it('renders graceful missing-asset fallback when no illustration file is supplied yet', () => {
     render(
       <CharacterFigure
-        characterId="kamla-dadi"
+        characterId="prakash-uncle"
         expression="worried"
         size="lg"
       />,
     );
 
     const imgFallback = screen.getByRole('img', {
-      name: /Kamla Dadi shivering near a cold winter draught/i,
+      name: /Prakash Uncle/i,
     });
     expect(imgFallback).toBeInTheDocument();
     expect(screen.getByText('Worried')).toBeInTheDocument();
+  });
+
+  it('resolves supplied transparent PNG illustrations for Kamla Dadi', () => {
+    const dadiHappy = resolveCharacterAsset('kamla-dadi', 'happy');
+    expect(dadiHappy.available).toBe(true);
+    expect(dadiHappy.format).toBe('png');
+    expect(dadiHappy.src).toBeTruthy();
   });
 
   it('renders supplied image assets and falls back gracefully if image loading fails', () => {

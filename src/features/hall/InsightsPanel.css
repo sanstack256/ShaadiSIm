@@ -1,0 +1,117 @@
+.insights-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  height: 100%;
+}
+
+.insights-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-1);
+  padding: var(--space-1);
+  border-radius: var(--r-input);
+  background-color: var(--bg-subtle);
+}
+
+.insights-tabs__btn {
+  min-height: 40px;
+  border: none;
+  border-radius: var(--r-chip);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--t-small);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.insights-tabs__btn--active {
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  box-shadow: var(--sh-1);
+}
+
+.insights-rules {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.insights-rule-btn {
+  width: 100%;
+  padding: var(--space-3);
+  border-radius: var(--r-input);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-page);
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transition: border-color var(--d-micro) var(--ease-out),
+    background-color var(--d-micro) var(--ease-out);
+}
+
+.insights-rule-btn:hover {
+  border-color: var(--border-strong);
+}
+
+.insights-rule-btn--active {
+  border-color: var(--coral-700);
+  background-color: rgba(251, 190, 191, 0.25);
+}
+
+.insights-rule-btn__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.insights-rule-btn__summary {
+  font-size: var(--t-micro);
+  color: var(--text-secondary);
+}
+
+.insights-cast-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.insights-cast-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  text-align: center;
+  font-size: 0.7rem;
+  color: var(--text-secondary);
+}
+
+.insights-why-box {
+  padding: var(--space-3);
+  border-radius: var(--r-input);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-page);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  font-size: var(--t-small);
+}
+
+.insights-why-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: var(--t-micro);
+  color: var(--text-secondary);
+}

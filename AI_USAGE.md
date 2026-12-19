@@ -21,3 +21,12 @@ This file records AI tools used during the development of ShaadiSim, per Winter 
   - Implementing the complete AWS SAM backend (`backend/template.yaml`, `backend/Makefile`, `backend/samconfig.toml`, 11 Lambda functions, 2 Step Functions Standard ASL workflows, HS256 signed session auth with SSM signing key retrieval, single-table DynamoDB OCC/idempotency layer, and unit tests).
   - Extending `src/api/client.ts` and adding `src/api/executionService.ts` for dual local-preview and authoritative AWS API execution.
 - **Verification:** Verified locally with frontend `typecheck`, `lint`, `test` (unit + benchmarks + execution service), Vite `build`, backend `typecheck`, backend `test`, `sam validate --lint`, and `sam build --parallel`.
+
+## 2026-12-19 — Stage 2: The Interactive Wedding Hall
+
+- **Tool:** Google Antigravity (Gemini)
+- **Used for:**
+  - Implementing the deterministic 40-table / 400-seat synthetic sample wedding fixture (`src/fixtures/demoWedding.ts`, seed `2026`).
+  - Building the interactive SVG wedding floor plan (`HallFloorPlan.tsx`, memoised 10-seat `HallTableNode.tsx`, accessible `HallListView.tsx`), Guest Management panel (`GuestPanel.tsx`, drag-and-drop + keyboard `MoveGuestModal.tsx`), Right Insights panel (`InsightsPanel.tsx` with Rules, Score, Why?, and Meera Coach), Warmth Timeline (`WarmthTimeline.tsx`), bounded immutable Undo/Redo history (`hallHistory.ts`), solver integration adapter (`hallLogic.ts`), Hall Settings modal (`HallSettingsModal.tsx`), and full `HallPage.tsx` layout.
+  - Writing Stage 2 unit, integration, accessibility, and latency tests (`src/test/hall.test.tsx`).
+- **Verification:** Verified locally with `npm run typecheck`, `npm run lint`, `npm run test` (10 files, 54/54 passing), `npm run build`, and `backend` tests, followed by live verification on `https://shaadisim.amplify.app`.

@@ -24,3 +24,14 @@
    - `ApiAuthorizerFunction` verifies signature via `crypto.timingSafeEqual` (supporting zero-downtime key rotation via optional `-previous` key), and downstream API Lambdas enforce per-wedding `ownerId` isolation exclusively from authorizer context.
 7. **Two-phase `STARTING` → `RUNNING` dispatch + DynamoDB OCC `TransactWriteItems`:**
    - Prevents duplicate Step Functions executions (deterministic `executionId` + `Idempotency-Key` + `requestHash`), rolls back failed `StartExecution` dispatches cleanly, reconciles stale `STARTING`/`RUNNING` records on poll via `DescribeExecution`, and uses `ClientRequestToken` + `activePlanVersion`/`weddingRevision` conditions for retry-safe, conflict-safe commits.
+
+## Stage 2: The Interactive Wedding Hall (2026-12-19)
+
+8. **Zero new runtime dependencies for drag-and-drop and SVG rendering:**
+   - Native HTML5 Drag & Drop (`draggable`, `onDragOver`, `onDrop` on memoised SVG `<g>` table nodes) combined with the keyboard-accessible `MoveGuestModal` (`M` shortcut) and HTML `HallListView` keeps the bundle lean (`HallPage` chunk `24.75 kB` gzip) and avoids adding external DnD libraries.
+9. **Strict single-source constraint evaluation via `shared/solver/evaluate.ts`:**
+   - `src/features/hall/hallLogic.ts` delegates every drag-compatibility preview, manual move proposal, and Rules/Score/Why? calculation directly to `validateConstraints` and `evaluatePlan` in `shared/solver/`. No duplicate constraint rules or scoring formulas exist in React components.
+10. **Honest schedule-driven thermal indices instead of fabricated physical temperatures:**
+    - `WarmthTimeline.tsx` and the `Why?` panel display the exact configured `0–100` warmth/draught indices and hourly zone strength percentages from `HallZone.schedule` rather than inventing °C readings or physical distances not present in the venue model.
+11. **Explicit Stage 3 boundary on Auto-seat & Late RSVP dock controls:**
+    - Auto-seat and Late RSVP Repair buttons in the bottom action dock remain visibly disabled with explanatory tooltips pending Stage 3 AWS Step Functions integration—no fake backend responses are simulated.

@@ -1,43 +1,75 @@
-import { useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useReducer,
+  useState,
+} from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
+  ArrowRightLeft,
   Cloud,
   Flame,
-  Info,
+  PanelLeftClose,
+  PanelLeftOpen,
+  PanelRightClose,
+  PanelRightOpen,
   PlayCircle,
-  ShieldCheck,
-  Users,
+  Redo2,
+  RotateCcw,
+  Settings,
+  Sparkles,
+  Undo2,
+  UserPlus,
 } from 'lucide-react';
+import type { CharacterExpression, Guest } from '../domain/types';
+import { buildSymmetricKeepApartMap, evaluatePlan } from '../../shared/solver';
 import { appEnv } from '../config/env';
-import { MeeraCoach } from '../characters';
+import { CharacterFigure } from '../characters';
 import {
   AppNav,
   Button,
-  Panel,
-  ProgressBar,
-  ProgressRing,
   StatusChip,
   Tooltip,
   useToast,
 } from '../components';
 import {
-  HallCanvasShell,
-  type HallOverlayState,
-} from '../features/hall/HallCanvasShell';
+  createDemoWeddingFixture,
+  DEMO_DEFAULT_HOUR,
+} from '../fixtures/demoWedding';
+import {
+  createPlanHistory,
+  DEFAULT_HISTORY_LIMIT,
+  planHistoryReducer,
+} from '../features/hall/hallHistory';
+import {
+  proposeManualMove,
+  proposeUnseatGuest,
+  summarizeRulesFromEvaluation,
+  type HallRuleId,
+  type RuleSummaryItem,
+} from '../features/hall/hallLogic';
+import { GuestPanel } from '../features/hall/GuestPanel';
+import {
+  HallFloorPlan,
+  type HallOverlayFlags,
+} from '../features/hall/HallFloorPlan';
+import {
+  InsightsPanel,
+  type InsightsTabKey,
+} from '../features/hall/InsightsPanel';
+import { WarmthTimeline } from '../features/hall/WarmthTimeline';
+import { MoveGuestModal } from '../features/hall/MoveGuestModal';
+import { HallSettingsModal } from '../features/hall/HallSettingsModal';
 import { ArchitectureModal } from '../features/landing/ArchitectureModal';
 import { cn } from '../utils/cn';
 import './HallPage.css';
 
-type InsightsTab = 'rules' | 'score' | 'why';
-
-const PLANNED_RULES = [
-  { name: 'Table capacity', kind: 'Hard rule' },
-  { name: 'Elders away from draught', kind: 'Hard rule' },
-  { name: 'Keep-apart pairs separated', kind: 'Hard rule' },
-  { name: 'Wheelchair aisle clearance', kind: 'Hard rule' },
-  { name: 'Families seated together', kind: 'Soft goal' },
-  { name: 'Warm tables shared fairly', kind: 'Soft goal' },
-] as const;
+interface HallFeedback {
+  readonly expression: CharacterExpression;
+  readonly message: string;
+  readonly succeeded: boolean;
+}
 
 export function HallPage() {
   const navigate = useNavigate();
@@ -46,28 +78,320 @@ export function HallPage() {
 
   const isDemoMode = searchParams.get('demo') === '1';
 
-  const [overlays, setOverlays] = useState<HallOverlayState>({
+  const fixture = useMemo(() => createDemoWeddingFixture(), []);
+  const [history, dispatchHistory] = useReducer(
+    planHistoryReducer,
+    fixture.initialPlan,
+    (initialPlan) => createPlanHistory(initialPlan, DEFAULT_HISTORY_LIMIT),
+  );
+
+  const plan = history.present;
+  const [atHour, setAtHour] = useState<number>(DEMO_DEFAULT_HOUR);
+
+  // Default active overlays per spec: Warmth & Draught ON; Accessibility & Feuds toggleable
+  const [overlays, setOverlays] = useState<HallOverlayFlags>({
     warmth: true,
     draught: true,
-    aisle: true,
+    accessibility: false,
+    feuds: false,
   });
-  const [zoom, setZoom] = useState(1);
-  const [activeTab, setActiveTab] = useState<InsightsTab>('rules');
+
+  const [viewMode, setViewMode] = useState<'canvas' | 'list'>('canvas');
+  const [selectedTableId, setSelectedTableId] = useState<string | null>(() => {
+    return fixture.initialPlan.seats[fixture.signatureGuestIds.kamlaDadi]?.tableId ?? 'T1';
+  });
+  const [selectedGuestId, setSelectedGuestId] = useState<string | null>(
+    fixture.signatureGuestIds.kamlaDadi,
+  );
+  const [activeRuleId, setActiveRuleId] = useState<HallRuleId | null>(null);
+  const [activeInsightsTab, setActiveInsightsTab] =
+    useState<InsightsTabKey>('rules');
+  const [draggingGuestId, setDraggingGuestId] = useState<string | null>(null);
+  const [moveModalGuestId, setMoveModalGuestId] = useState<string | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [architectureOpen, setArchitectureOpen] = useState(false);
 
-  const toggleOverlay = (key: keyof HallOverlayState) => {
-    setOverlays((prev) => {
-      const next = { ...prev, [key]: !prev[key] };
-      notify({
-        title: `${key.charAt(0).toUpperCase() + key.slice(1)} overlay ${next[key] ? 'shown' : 'hidden'}`,
-        tone: 'info',
-        characterId: key === 'draught' ? 'kamla-dadi' : key === 'aisle' ? 'farah' : 'meera',
-      });
-      return next;
-    });
-  };
+  // Collapsible side panels for tablet/mobile or distraction-free canvas focus
+  const [guestsPanelOpen, setGuestsPanelOpen] = useState<boolean>(() => {
+    if (typeof window !== 'undefined' && window.innerWidth < 960) {
+      return false;
+    }
+    return true;
+  });
+  const [insightsPanelOpen, setInsightsPanelOpen] = useState<boolean>(() => {
+    if (typeof window !== 'undefined' && window.innerWidth < 960) {
+      return false;
+    }
+    return true;
+  });
 
-  const toggleDemoMode = () => {
+  const [liveAnnouncement, setLiveAnnouncement] = useState('');
+  const [feedback, setFeedback] = useState<HallFeedback>({
+    expression: 'neutral',
+    message:
+      'Drag any guest to a table, or press M to seat them via keyboard. Every move is checked against the live solver.',
+    succeeded: false,
+  });
+
+  // Authoritative local evaluation using shared/solver/evaluate.ts
+  const evaluation = useMemo(
+    () =>
+      evaluatePlan(plan, fixture.guests, fixture.tables, fixture.zones, atHour),
+    [plan, fixture.guests, fixture.tables, fixture.zones, atHour],
+  );
+
+  const rules = useMemo(
+    () =>
+      summarizeRulesFromEvaluation(
+        evaluation,
+        plan,
+        fixture.guests,
+        fixture.tables,
+      ),
+    [evaluation, plan, fixture.guests, fixture.tables],
+  );
+
+  const guestById = useMemo(
+    () => new Map<string, Guest>(fixture.guests.map((g) => [g.id, g])),
+    [fixture.guests],
+  );
+  const keepApartMap = useMemo(
+    () => buildSymmetricKeepApartMap(fixture.guests),
+    [fixture.guests],
+  );
+
+  const selectedGuest = selectedGuestId
+    ? guestById.get(selectedGuestId) ?? null
+    : null;
+  const selectedTable = selectedTableId
+    ? fixture.tables.find((t) => t.id === selectedTableId) ?? null
+    : null;
+  const moveModalGuest = moveModalGuestId
+    ? guestById.get(moveModalGuestId) ?? null
+    : null;
+
+  // Related guests for selection highlighting (same family + keep-close + keep-apart)
+  const relatedGuestIds = useMemo(() => {
+    const ids = new Set<string>();
+    if (!selectedGuest) return ids;
+    for (const g of fixture.guests) {
+      if (g.id !== selectedGuest.id && g.familyId === selectedGuest.familyId) {
+        ids.add(g.id);
+      }
+    }
+    for (const cid of selectedGuest.keepClose) ids.add(cid);
+    const enemies = keepApartMap.get(selectedGuest.id);
+    if (enemies) {
+      for (const eid of enemies) ids.add(eid);
+    }
+    return ids;
+  }, [selectedGuest, fixture.guests, keepApartMap]);
+
+  // Tables highlighted from selected guest OR clicked rule
+  const highlightedTableIds = useMemo(() => {
+    const ids = new Set<string>();
+    if (selectedGuestId) {
+      const seat = plan.seats[selectedGuestId];
+      if (seat) ids.add(seat.tableId);
+    }
+    if (activeRuleId) {
+      const rule = rules.find((r) => r.id === activeRuleId);
+      if (rule) {
+        for (const tid of rule.affectedTableIds) ids.add(tid);
+      }
+    }
+    return ids;
+  }, [selectedGuestId, plan.seats, activeRuleId, rules]);
+
+  const unseatedLateCount = useMemo(
+    () =>
+      fixture.guests.filter((g) => g.rsvp === 'late' && !plan.seats[g.id])
+        .length,
+    [fixture.guests, plan.seats],
+  );
+
+  const unseatedTotalCount = useMemo(
+    () => fixture.guests.filter((g) => !plan.seats[g.id]).length,
+    [fixture.guests, plan.seats],
+  );
+
+  const handleManualSeatMove = useCallback(
+    (guestId: string, targetTableId: string) => {
+      const proposal = proposeManualMove({
+        plan,
+        guestId,
+        targetTableId,
+        guests: fixture.guests,
+        tables: fixture.tables,
+        zones: fixture.zones,
+        atHour,
+      });
+
+      if (!proposal.allowed || !proposal.nextPlan) {
+        setFeedback({
+          expression: 'worried',
+          message: proposal.reason,
+          succeeded: false,
+        });
+        setLiveAnnouncement(`Move blocked: ${proposal.reason}`);
+        notify({
+          title: 'Placement blocked by hard rule',
+          description: proposal.reason,
+          tone: 'warning',
+          characterId: proposal.affectedCharacterId,
+        });
+        return;
+      }
+
+      dispatchHistory({ type: 'COMMIT', nextPlan: proposal.nextPlan });
+      setSelectedGuestId(guestId);
+      setSelectedTableId(targetTableId);
+      setActiveRuleId(null);
+
+      const nextScore = proposal.evaluation?.score ?? evaluation.score;
+      const summary = `${proposal.reason} Plan score: ${nextScore}/100.`;
+      setFeedback({
+        expression: 'happy',
+        message: summary,
+        succeeded: true,
+      });
+      setLiveAnnouncement(summary);
+      notify({
+        title: 'Guest seated',
+        description: summary,
+        tone: 'success',
+        characterId: proposal.affectedCharacterId,
+      });
+    },
+    [plan, fixture.guests, fixture.tables, fixture.zones, atHour, evaluation.score, notify],
+  );
+
+  const handleUnseatGuest = useCallback(
+    (guestId: string) => {
+      const guest = guestById.get(guestId);
+      if (!guest || !plan.seats[guestId]) return;
+      const { nextPlan, evaluation: nextEval } = proposeUnseatGuest({
+        plan,
+        guestId,
+        guests: fixture.guests,
+        tables: fixture.tables,
+        zones: fixture.zones,
+        atHour,
+      });
+      dispatchHistory({ type: 'COMMIT', nextPlan });
+      const msg = `Moved ${guest.name} back to the unseated queue. Score: ${nextEval.score}/100.`;
+      setFeedback({
+        expression: 'neutral',
+        message: msg,
+        succeeded: false,
+      });
+      setLiveAnnouncement(msg);
+      notify({
+        title: 'Guest unseated',
+        description: msg,
+        tone: 'info',
+        characterId: 'meera',
+      });
+    },
+    [guestById, plan, fixture.guests, fixture.tables, fixture.zones, atHour, notify],
+  );
+
+  const handleUndo = useCallback(() => {
+    if (history.past.length === 0) return;
+    dispatchHistory({ type: 'UNDO' });
+    const msg = 'Undid last seating change.';
+    setFeedback({
+      expression: 'neutral',
+      message: msg,
+      succeeded: false,
+    });
+    setLiveAnnouncement(msg);
+    notify({ title: msg, tone: 'info', characterId: 'meera' });
+  }, [history.past.length, notify]);
+
+  const handleRedo = useCallback(() => {
+    if (history.future.length === 0) return;
+    dispatchHistory({ type: 'REDO' });
+    const msg = 'Redid seating change.';
+    setFeedback({
+      expression: 'happy',
+      message: msg,
+      succeeded: true,
+    });
+    setLiveAnnouncement(msg);
+    notify({ title: msg, tone: 'info', characterId: 'meera' });
+  }, [history.future.length, notify]);
+
+  const handleResetDemo = useCallback(() => {
+    dispatchHistory({ type: 'RESET', plan: fixture.initialPlan });
+    setAtHour(DEMO_DEFAULT_HOUR);
+    setActiveRuleId(null);
+    setSelectedGuestId(fixture.signatureGuestIds.kamlaDadi);
+    setSelectedTableId(
+      fixture.initialPlan.seats[fixture.signatureGuestIds.kamlaDadi]?.tableId ??
+        'T1',
+    );
+    const msg = 'Reset sample wedding to the initial seeded 8:00 PM plan.';
+    setFeedback({
+      expression: 'happy',
+      message: msg,
+      succeeded: true,
+    });
+    setLiveAnnouncement(msg);
+    notify({
+      title: 'Sample wedding reset',
+      description: msg,
+      tone: 'success',
+      characterId: 'meera',
+    });
+  }, [fixture, notify]);
+
+  const handleToggleOverlay = useCallback(
+    (key: keyof HallOverlayFlags) => {
+      setOverlays((prev) => {
+        const next = { ...prev, [key]: !prev[key] };
+        const label = key.charAt(0).toUpperCase() + key.slice(1);
+        setLiveAnnouncement(
+          `${label} overlay ${next[key] ? 'enabled' : 'disabled'}.`,
+        );
+        return next;
+      });
+    },
+    [],
+  );
+
+  const handleSelectGuest = useCallback(
+    (guestId: string) => {
+      setSelectedGuestId(guestId);
+      const seat = plan.seats[guestId];
+      if (seat) {
+        setSelectedTableId(seat.tableId);
+      }
+      setActiveInsightsTab('why');
+    },
+    [plan.seats],
+  );
+
+  const handleSelectTable = useCallback((tableId: string) => {
+    setSelectedTableId(tableId);
+    setActiveInsightsTab('why');
+  }, []);
+
+  const handleSelectRule = useCallback((rule: RuleSummaryItem) => {
+    setActiveRuleId((prev) => (prev === rule.id ? null : rule.id));
+    if (rule.id === 'wheelchair-access') {
+      setOverlays((prev) => ({ ...prev, accessibility: true }));
+    } else if (rule.id === 'keep-apart') {
+      setOverlays((prev) => ({ ...prev, feuds: true }));
+    } else if (rule.id === 'elders-warm' || rule.id === 'warm-fairness') {
+      setOverlays((prev) => ({ ...prev, warmth: true, draught: true }));
+    }
+    setLiveAnnouncement(
+      `Highlighted rule: ${rule.name}. ${rule.summary}`,
+    );
+  }, []);
+
+  const toggleDemoMode = useCallback(() => {
     if (isDemoMode) {
       setSearchParams({});
       notify({
@@ -77,236 +401,422 @@ export function HallPage() {
       });
     } else {
       setSearchParams({ demo: '1' });
-      notify({
-        title: 'Demo Mode active (/hall?demo=1)',
-        description: 'Stage 2 will load the seeded 400-guest wedding automatically here.',
-        tone: 'success',
-      });
+      handleResetDemo();
     }
-  };
+  }, [isDemoMode, setSearchParams, notify, handleResetDemo]);
+
+  // Global keyboard shortcuts: Cmd/Ctrl+Z (Undo), Cmd/Ctrl+Shift+Z / Ctrl+Y (Redo), M (Move selected)
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const isEditable =
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement ||
+        target?.isContentEditable;
+
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z') {
+        if (isEditable) return;
+        event.preventDefault();
+        if (event.shiftKey) {
+          handleRedo();
+        } else {
+          handleUndo();
+        }
+        return;
+      }
+
+      if (event.ctrlKey && !event.metaKey && event.key.toLowerCase() === 'y') {
+        if (isEditable) return;
+        event.preventDefault();
+        handleRedo();
+        return;
+      }
+
+      if (
+        !event.metaKey &&
+        !event.ctrlKey &&
+        !event.altKey &&
+        event.key.toLowerCase() === 'm' &&
+        !isEditable &&
+        !moveModalGuestId &&
+        !settingsOpen &&
+        !architectureOpen &&
+        selectedGuestId
+      ) {
+        event.preventDefault();
+        setMoveModalGuestId(selectedGuestId);
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    handleUndo,
+    handleRedo,
+    moveModalGuestId,
+    settingsOpen,
+    architectureOpen,
+    selectedGuestId,
+  ]);
+
+  const effectiveMeeraExpression: CharacterExpression = useMemo(() => {
+    const hasHardRuleViolation = rules.some(
+      (r) => r.kind === 'Hard rule' && r.status === 'fail',
+    );
+    if (hasHardRuleViolation) return 'worried';
+    return feedback.expression;
+  }, [rules, feedback.expression]);
 
   return (
     <div className="hall-page">
+      {/* Screen-reader live region for seating changes & constraint alerts */}
+      <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+        {liveAnnouncement}
+      </div>
+
       <AppNav
         activeStage="hall"
         rightSlot={
-          <Button
-            variant={isDemoMode ? 'primary' : 'secondary'}
-            size="sm"
-            leftIcon={<PlayCircle size={15} aria-hidden="true" />}
-            onClick={toggleDemoMode}
-          >
-            {isDemoMode ? 'Exit Demo' : 'Demo Mode'}
-          </Button>
+          <div className="hall-nav-controls">
+            <StatusChip
+              variant={
+                rules.some((r) => r.kind === 'Hard rule' && r.status === 'fail')
+                  ? 'violation'
+                  : 'warm'
+              }
+              label={`Score ${evaluation.score}/100`}
+            />
+            <Button
+              variant={isDemoMode ? 'primary' : 'secondary'}
+              size="sm"
+              leftIcon={<PlayCircle size={15} aria-hidden="true" />}
+              onClick={toggleDemoMode}
+            >
+              {isDemoMode ? 'Exit Demo' : 'Demo Mode'}
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label="Open Hall settings"
+              leftIcon={<Settings size={15} aria-hidden="true" />}
+              onClick={() => setSettingsOpen(true)}
+            >
+              Settings
+            </Button>
+          </div>
         }
       />
 
-      <main className="hall-workspace">
-        {/* Left panel: Guest panel placeholder */}
-        <Panel
-          as="aside"
-          title="Guests"
-          subtitle="Guest list & filters (Stage 2)"
-          headerAction={<Users size={18} aria-hidden="true" />}
-        >
-          <div className="hall-placeholder-slot">
-            <StatusChip
-              variant={isDemoMode ? 'warm' : 'info'}
-              label={isDemoMode ? 'Demo Mode route active' : 'Awaiting guest dataset'}
+      <main
+        className={cn(
+          'hall-workspace',
+          !guestsPanelOpen && 'hall-workspace--left-collapsed',
+          !insightsPanelOpen && 'hall-workspace--right-collapsed',
+        )}
+      >
+        {/* Left panel: Guest management */}
+        {guestsPanelOpen && (
+          <aside
+            className="hall-side-column hall-side-column--left"
+            aria-label="Guest management panel"
+          >
+            <GuestPanel
+              guests={fixture.guests}
+              families={fixture.families}
+              plan={plan}
+              selectedGuestId={selectedGuestId}
+              relatedGuestIds={relatedGuestIds}
+              onSelectGuest={handleSelectGuest}
+              onOpenMoveModal={(gid) => setMoveModalGuestId(gid)}
+              onDragStartGuest={(gid) => setDraggingGuestId(gid)}
+              onDragEndGuest={() => setDraggingGuestId(null)}
             />
-            <p style={{ fontSize: 'var(--t-small)', color: 'var(--text-secondary)' }}>
-              {isDemoMode
-                ? 'Demo Mode (/hall?demo=1) is wired and verified. Synthetic 400-guest seed loading connects in Stage 2.'
-                : 'Family accordions, search, and constraint filter chips will populate this panel in Stage 2.'}
-            </p>
-          </div>
+          </aside>
+        )}
 
-          <div>
-            <p style={{ fontSize: 'var(--t-small)', fontWeight: 600, marginBottom: 'var(--space-2)' }}>
-              Supported guest tags
-            </p>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
-              <StatusChip variant="warm" label="Elders" />
-              <StatusChip variant="wheelchair" label="Wheelchair" />
-              <StatusChip variant="violation" label="Keep apart" />
-              <StatusChip variant="late" label="Late RSVP" />
-            </div>
-          </div>
-
-          <div style={{ marginTop: 'auto' }}>
-            <Button
-              variant="secondary"
-              size="sm"
-              leftIcon={<Cloud size={15} aria-hidden="true" />}
-              onClick={() => setArchitectureOpen(true)}
-            >
-              Inspect API &amp; AWS Status
-            </Button>
-          </div>
-        </Panel>
-
-        {/* Centre: Hall canvas + bottom action dock */}
+        {/* Centre column: status banner, SVG floor plan, warmth timeline, action dock */}
         <div className="hall-center">
           <div className="hall-banner">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
+            <div className="hall-banner__left">
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-expanded={guestsPanelOpen}
+                aria-label={
+                  guestsPanelOpen ? 'Collapse guests panel' : 'Expand guests panel'
+                }
+                leftIcon={
+                  guestsPanelOpen ? (
+                    <PanelLeftClose size={15} aria-hidden="true" />
+                  ) : (
+                    <PanelLeftOpen size={15} aria-hidden="true" />
+                  )
+                }
+                onClick={() => setGuestsPanelOpen((v) => !v)}
+              >
+                Guests
+              </Button>
+
               <StatusChip
                 variant={isDemoMode ? 'warm' : 'valid'}
-                label={isDemoMode ? 'Demo Mode (?demo=1)' : 'Hall Workspace Shell'}
+                label={
+                  isDemoMode ? 'Demo Mode (?demo=1)' : 'Sample Wedding (Seed 2026)'
+                }
               />
-              <span style={{ fontSize: 'var(--t-small)', color: 'var(--text-secondary)' }}>
-                Toggle warmth, draught, and aisle layers or zoom the 1600×1000 SVG floor plan.
+
+              <span className="hall-banner__summary">
+                {fixture.guests.length - unseatedTotalCount}/{fixture.guests.length}{' '}
+                seated · {unseatedTotalCount} waiting
               </span>
             </div>
-            <Tooltip content="Backend API URL will be provided via VITE_API_BASE_URL in Stage 4.">
-              <StatusChip
-                variant={appEnv.isApiConfigured ? 'valid' : 'info'}
-                label={appEnv.isApiConfigured ? 'API connected' : 'Local shell (API Stage 4)'}
-              />
-            </Tooltip>
+
+            <div className="hall-banner__right">
+              {unseatedLateCount > 0 && (
+                <div className="hall-late-callout" title="Late RSVP guests awaiting seats">
+                  <CharacterFigure
+                    characterId="late-sharmas"
+                    expression="worried"
+                    size="xs"
+                    alt="The Late Sharmas waiting for seats"
+                  />
+                  <span>{unseatedLateCount} Late Sharmas unseated</span>
+                </div>
+              )}
+
+              <Tooltip content="Authoritative backend workflows connect via VITE_API_BASE_URL in Stage 3.">
+                <StatusChip
+                  variant={appEnv.isApiConfigured ? 'valid' : 'info'}
+                  label={
+                    appEnv.isApiConfigured
+                      ? 'API configured'
+                      : 'Local solver active'
+                  }
+                />
+              </Tooltip>
+
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-expanded={insightsPanelOpen}
+                aria-label={
+                  insightsPanelOpen
+                    ? 'Collapse insights panel'
+                    : 'Expand insights panel'
+                }
+                rightIcon={
+                  insightsPanelOpen ? (
+                    <PanelRightClose size={15} aria-hidden="true" />
+                  ) : (
+                    <PanelRightOpen size={15} aria-hidden="true" />
+                  )
+                }
+                onClick={() => setInsightsPanelOpen((v) => !v)}
+              >
+                Insights
+              </Button>
+            </div>
           </div>
 
-          <HallCanvasShell
+          <HallFloorPlan
+            tables={fixture.tables}
+            zones={fixture.zones}
+            guests={fixture.guests}
+            families={fixture.families}
+            plan={plan}
+            evaluation={evaluation}
+            atHour={atHour}
             overlays={overlays}
-            onToggleOverlay={toggleOverlay}
-            zoom={zoom}
-            onZoomIn={() => setZoom((z) => Math.min(1.5, Number((z + 0.1).toFixed(2))))}
-            onZoomOut={() => setZoom((z) => Math.max(0.7, Number((z - 0.1).toFixed(2))))}
-            onZoomReset={() => setZoom(1)}
+            onToggleOverlay={handleToggleOverlay}
+            viewMode={viewMode}
+            onChangeViewMode={setViewMode}
+            selectedTableId={selectedTableId}
+            onSelectTable={handleSelectTable}
+            selectedGuestId={selectedGuestId}
+            relatedGuestIds={relatedGuestIds}
+            highlightedTableIds={highlightedTableIds}
+            draggingGuestId={draggingGuestId}
+            onDropGuestOnTable={handleManualSeatMove}
+            onSeatSelectedGuestAtTable={(tableId) => {
+              if (selectedGuestId) {
+                handleManualSeatMove(selectedGuestId, tableId);
+              }
+            }}
           />
 
-          {/* Bottom action dock placeholder */}
-          <section className="hall-dock" aria-label="Hall action dock">
-            <div className="hall-dock__group">
-              <StatusChip variant="info" label="Stage 1 Action Dock" />
-              <span style={{ fontSize: 'var(--t-small)', color: 'var(--text-secondary)' }}>
-                Auto-seat &amp; Late RSVP repair activate in Stage 3.
-              </span>
-            </div>
+          <WarmthTimeline
+            atHour={atHour}
+            onChangeHour={setAtHour}
+            zones={fixture.zones}
+            evaluation={evaluation}
+            plan={plan}
+            dadiGuestId={fixture.signatureGuestIds.kamlaDadi}
+          />
 
+          {/* Bottom action dock */}
+          <section className="hall-dock" aria-label="Hall action dock">
             <div className="hall-dock__group">
               <Button
                 variant="secondary"
                 size="sm"
-                leftIcon={<Info size={15} aria-hidden="true" />}
+                leftIcon={<Undo2 size={15} aria-hidden="true" />}
+                disabled={history.past.length === 0}
+                onClick={handleUndo}
+                aria-label={`Undo (${history.past.length} available)`}
+              >
+                Undo{history.past.length > 0 ? ` (${history.past.length})` : ''}
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                leftIcon={<Redo2 size={15} aria-hidden="true" />}
+                disabled={history.future.length === 0}
+                onClick={handleRedo}
+                aria-label={`Redo (${history.future.length} available)`}
+              >
+                Redo{history.future.length > 0 ? ` (${history.future.length})` : ''}
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                leftIcon={<ArrowRightLeft size={15} aria-hidden="true" />}
+                disabled={!selectedGuest}
+                onClick={() => {
+                  if (selectedGuest) setMoveModalGuestId(selectedGuest.id);
+                }}
+              >
+                {selectedGuest ? `Move ${selectedGuest.name.split(' ')[0]}` : 'Select guest'}
+              </Button>
+              {isDemoMode && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  leftIcon={<RotateCcw size={15} aria-hidden="true" />}
+                  onClick={handleResetDemo}
+                >
+                  Reset Demo
+                </Button>
+              )}
+            </div>
+
+            <div className="hall-dock__group">
+              {/* Stage 3 AWS Step Functions integration points — explicitly disabled, never faked */}
+              <Tooltip content="Reserved for Stage 3: runs authoritative Auto-seat via AWS Step Functions & Lambda.">
+                <span>
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    disabled
+                    leftIcon={<Sparkles size={15} aria-hidden="true" />}
+                  >
+                    Auto-seat (Stage 3 AWS)
+                  </Button>
+                </span>
+              </Tooltip>
+
+              <Tooltip content="Reserved for Stage 3: runs minimal-move Late RSVP repair via AWS Step Functions & DynamoDB.">
+                <span>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled
+                    leftIcon={<UserPlus size={15} aria-hidden="true" />}
+                  >
+                    Late RSVP Repair (Stage 3 AWS)
+                  </Button>
+                </span>
+              </Tooltip>
+
+              <Button
+                variant="ghost"
+                size="sm"
+                leftIcon={<Cloud size={15} aria-hidden="true" />}
                 onClick={() => setArchitectureOpen(true)}
               >
                 AWS Stack
               </Button>
+
               <Button
-                variant="primary"
+                variant="ghost"
                 size="sm"
                 leftIcon={<Flame size={15} aria-hidden="true" />}
                 onClick={() => navigate('/hall/sim')}
               >
-                Open Simulator
+                Simulator
               </Button>
             </div>
           </section>
         </div>
 
-        {/* Right panel: Insights (Rules / Score / Why?) + docked Meera coach */}
-        <Panel
-          as="aside"
-          title="Insights"
-          subtitle="Rules, score & explanations"
-          headerAction={<ShieldCheck size={18} aria-hidden="true" />}
-        >
-          <div className="hall-tabs" role="tablist" aria-label="Insights panels">
-            {(['rules', 'score', 'why'] as const).map((tab) => (
-              <button
-                key={tab}
-                type="button"
-                role="tab"
-                id={`tab-${tab}`}
-                aria-selected={activeTab === tab}
-                aria-controls={`panel-${tab}`}
-                className={cn(
-                  'hall-tabs__tab',
-                  activeTab === tab && 'hall-tabs__tab--active',
-                )}
-                onClick={() => setActiveTab(tab)}
-              >
-                {tab === 'rules' ? 'Rules' : tab === 'score' ? 'Score' : 'Why?'}
-              </button>
-            ))}
-          </div>
-
-          {activeTab === 'rules' && (
-            <div role="tabpanel" id="panel-rules" aria-labelledby="tab-rules">
-              <ul className="hall-rule-list">
-                {PLANNED_RULES.map((rule) => (
-                  <li key={rule.name} className="hall-rule-item">
-                    <span>{rule.name}</span>
-                    <StatusChip variant="info" label={rule.kind} />
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          {activeTab === 'score' && (
-            <div
-              role="tabpanel"
-              id="panel-score"
-              aria-labelledby="tab-score"
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                gap: 'var(--space-4)',
-              }}
-            >
-              <ProgressRing
-                value={0}
-                max={100}
-                label="Seating quality score (awaiting Stage 3 solver)"
-                displayText="--"
-                caption="Stage 3"
-              />
-              <ProgressBar value={0} label="Warmth" valueText="Pending" tone="warm" />
-              <ProgressBar value={0} label="Harmony" valueText="Pending" tone="warm" />
-              <ProgressBar value={0} label="Accessibility" valueText="Pending" tone="cold" />
-            </div>
-          )}
-
-          {activeTab === 'why' && (
-            <div
-              role="tabpanel"
-              id="panel-why"
-              aria-labelledby="tab-why"
-              className="hall-placeholder-slot"
-            >
-              <StatusChip variant="info" label="Clarity Engine (Stage 2–3)" />
-              <p style={{ fontSize: 'var(--t-small)', color: 'var(--text-secondary)' }}>
-                Selecting any guest or table will explain in plain language why
-                they were placed there—distance to heaters, draught safety,
-                keep-apart pairs, and aisle clearance.
-              </p>
-            </div>
-          )}
-
-          <div style={{ marginTop: 'auto' }}>
-            <MeeraCoach
-              variant="docked"
-              expression={isDemoMode ? 'happy' : 'neutral'}
-              message={
-                isDemoMode
-                  ? 'Demo Mode route is active. Try toggling the Warmth, Draught, and Aisle layers.'
-                  : 'This is the Hall layout shell. Coral marks warm zones; cyan marks cold winter draughts.'
-              }
-              menuActions={[
+        {/* Right panel: Rules, Score, Why? & Meera coach */}
+        {insightsPanelOpen && (
+          <aside
+            className="hall-side-column hall-side-column--right"
+            aria-label="Seating insights panel"
+          >
+            <InsightsPanel
+              activeTab={activeInsightsTab}
+              onChangeTab={setActiveInsightsTab}
+              rules={rules}
+              activeRuleId={activeRuleId}
+              onSelectRule={handleSelectRule}
+              evaluation={evaluation}
+              plan={plan}
+              guests={fixture.guests}
+              tables={fixture.tables}
+              families={fixture.families}
+              selectedGuest={selectedGuest}
+              selectedTable={selectedTable}
+              onOpenMoveModal={(gid) => setMoveModalGuestId(gid)}
+              onSelectGuest={handleSelectGuest}
+              meeraExpression={effectiveMeeraExpression}
+              meeraMessage={feedback.message}
+              recentActionSucceeded={feedback.succeeded}
+              meeraMenuActions={[
                 { label: 'Back to Story', onClick: () => navigate('/') },
                 {
                   label: isDemoMode ? 'Exit Demo Mode' : 'Switch to Demo Mode',
                   onClick: toggleDemoMode,
                 },
-                { label: 'Open Simulator', onClick: () => navigate('/hall/sim') },
-                { label: 'View AWS Architecture', onClick: () => setArchitectureOpen(true) },
+                { label: 'Reset Sample Wedding', onClick: handleResetDemo },
+                {
+                  label: 'Hall Settings & Schedule',
+                  onClick: () => setSettingsOpen(true),
+                },
+                {
+                  label: 'View AWS Architecture',
+                  onClick: () => setArchitectureOpen(true),
+                },
               ]}
             />
-          </div>
-        </Panel>
+          </aside>
+        )}
       </main>
+
+      <MoveGuestModal
+        open={Boolean(moveModalGuest)}
+        guest={moveModalGuest}
+        plan={plan}
+        guests={fixture.guests}
+        tables={fixture.tables}
+        zones={fixture.zones}
+        evaluation={evaluation}
+        atHour={atHour}
+        onClose={() => setMoveModalGuestId(null)}
+        onConfirmMove={handleManualSeatMove}
+        onUnseatGuest={handleUnseatGuest}
+      />
+
+      <HallSettingsModal
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        fixtureLabel={fixture.fixtureLabel}
+        seed={fixture.seed}
+        zones={fixture.zones}
+        undoDepth={history.past.length}
+        historyLimit={history.limit}
+        onResetDemo={handleResetDemo}
+      />
 
       <ArchitectureModal
         open={architectureOpen}

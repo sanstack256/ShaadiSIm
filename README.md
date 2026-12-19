@@ -4,11 +4,17 @@
 
 ShaadiSim is an interactive Indian winter wedding seating planner built for Winter Hacks 2026. It helps wedding planners and families seat ~400 guests while respecting heater warmth, draught zones, wheelchair accessibility, keep-apart family constraints, and minimal-move late-RSVP repairs.
 
-## Current Status: Shared Solver, Character Illustrations & AWS SAM Backend Ready
+## Current Status: Stage 2 Complete — Interactive Wedding Hall Live
 
 This repository now includes:
 
-- **Frontend (`src/`):** React 19 + TypeScript (strict) + Vite (`dist/`), centralised design tokens (`src/design-system/`), shared accessible UI components (`src/components/`), route shells (`/`, `/hall`, `/hall?demo=1`, `/hall/sim`, `*` 404), and wired transparent character illustrations for Meera, Balbir Uncle, Gupta ji, and The Late Sharmas (with graceful fallbacks for characters awaiting illustrations such as Kamla Dadi).
+- **Frontend (`src/`):** React 19 + TypeScript (strict) + Vite (`dist/`), centralised design tokens (`src/design-system/`), shared accessible UI components (`src/components/`), character architecture (`src/characters/`), and wired transparent illustrations for Meera, Kamla Dadi, Balbir Uncle, Farah, Gupta ji, and The Late Sharmas (with accessible fallbacks for characters awaiting illustrations: Prakash Uncle and Chintu).
+- **Stage 2 Interactive Wedding Hall (`/hall`, `/hall?demo=1`):**
+  - Data-driven `1600×1000` SVG floor plan with Mandap, 40 memoised 10-seat circular tables (400 uniquely identified seats `T1-S1`..`T40-S10`), 6 aisle-adjacent wheelchair-accessible tables, central accessibility aisle, 4 scheduled heaters, entrance door, open side, hover context cards, zoom/fit controls, and an accessible HTML List View alternative.
+  - Four interactive environmental overlays (**Warmth**, **Draught**, **Accessibility**, **Feuds**; Warmth & Draught active by default).
+  - Guest Management panel with search, family dropdown, attribute filter chips (Elders, Wheelchair, Late RSVP, Unseated), collapsible family accordions with `seated/total` counts, HTML5 drag-and-drop placement, and keyboard-accessible Move modal (`M` shortcut).
+  - Real-time manual seating validation via `shared/solver/evaluate.ts` (never silently violating hard constraints), Right Insights panel (**Rules**, **Score**, **Why?**, and docked **Meera Coach**), horizontal **Warmth Timeline** (7 PM–11 PM) driving Kamla Dadi's state, bounded immutable **Undo/Redo** (`Ctrl/Cmd+Z`, `Ctrl/Cmd+Shift+Z`), and Hall Settings modal.
+  - Auto-seat and Late RSVP Repair buttons in the bottom action dock are clearly marked and disabled pending Stage 3 AWS Step Functions integration.
 - **Shared Deterministic Solver (`shared/`):** Pure, framework-free TypeScript solver (`shared/domain/types.ts`, `shared/solver/{prng,warmth,evaluate,solve,repair,index}.ts`) used identically by local frontend previews and AWS Lambda functions:
   - Warmth & draught field computation with evening schedule support
   - Hard-constraint validation (capacity, wheelchair access, keep-apart pairs, elders away from draught)
@@ -93,6 +99,7 @@ cd backend && sam build --template-file template.yaml --parallel
 
 ## Known Limitations (Honest)
 
-- Kamla Dadi, Prakash Uncle, Farah, and Chintu character illustrations are not yet supplied in `src/assets/characters/` and currently display accessible fallback slots until added.
-- Interactive Hall seating canvas UI controls (drag-and-drop tables, Auto-seat choreography, Late RSVP modal) and Stage 6 Simulator UI remain to be wired on top of the implemented `shared/solver` and `SeatingExecutionService` boundary.
-- Live AWS SAM stack deployment awaits active AWS project service activation and confirmation of the live Amplify HTTPS origin for CORS.
+- Prakash Uncle and Chintu character illustrations are not yet supplied in `src/assets/characters/` and currently display accessible fallback slots until added.
+- Auto-seat and Late RSVP Repair triggers in the Hall bottom action dock are intentionally disabled in Stage 2; authoritative AWS Step Functions + Lambda execution connects in Stage 3.
+- Stage 6 Chaos Rehearsal Simulator UI (`/hall/sim`) remains a route shell until its designated stage.
+- Live AWS SAM stack deployment awaits active AWS project service activation and setting `VITE_API_BASE_URL` in Amplify Hosting.

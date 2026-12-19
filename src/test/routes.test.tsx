@@ -22,13 +22,13 @@ describe('Route resolution', () => {
     ).toBeInTheDocument();
   });
 
-  it('renders the Hall planner shell at /hall', async () => {
+  it('renders the interactive Hall planner at /hall', async () => {
     renderAt('/hall');
     expect(
-      await screen.findByText(/Hall Workspace Shell/i),
+      await screen.findByLabelText(/Wedding hall floor plan with 40 tables and 400 seats/i),
     ).toBeInTheDocument();
     expect(
-      screen.getByLabelText(/Wedding hall seating canvas placeholder/i),
+      screen.getByLabelText(/Guest management panel/i),
     ).toBeInTheDocument();
   });
 

@@ -1,0 +1,285 @@
+{
+  "Comment": "ShaadiSim Late-RSVP Minimal-Move Repair Standard Workflow: Validate -> Repair -> Evaluate -> Atomic Persist",
+  "StartAt": "ValidateRsvpDelta",
+  "States": {
+    "ValidateRsvpDelta": {
+      "Type": "Task",
+      "Resource": "${WfValidateInputFunctionArn}",
+      "TimeoutSeconds": 15,
+      "Parameters": {
+        "weddingId.$": "$.weddingId",
+        "ownerId.$": "$.ownerId",
+        "executionId.$": "$.executionId",
+        "workflowType.$": "$.workflowType",
+        "expectedBaseVersion.$": "$.expectedBaseVersion",
+        "expectedWeddingRevision.$": "$.expectedWeddingRevision",
+        "seed.$": "$.seed",
+        "atHour.$": "$.atHour",
+        "mode": "LATE_RSVP"
+      },
+      "ResultPath": "$.validation",
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException",
+            "Lambda.TooManyRequestsException",
+            "States.Timeout"
+          ],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 2,
+          "BackoffRate": 2.0,
+          "MaxDelaySeconds": 15,
+          "JitterStrategy": "FULL"
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.error",
+          "Next": "PersistExecutionError"
+        }
+      ],
+      "Next": "IsDeltaFeasible"
+    },
+    "IsDeltaFeasible": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Variable": "$.validation.feasible",
+          "BooleanEquals": true,
+          "Next": "RepairAndRankOptions"
+        }
+      ],
+      "Default": "PersistInfeasible"
+    },
+    "RepairAndRankOptions": {
+      "Type": "Task",
+      "Resource": "${WfRepairRsvpFunctionArn}",
+      "TimeoutSeconds": 30,
+      "ResultPath": "$.repair",
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException",
+            "Lambda.TooManyRequestsException",
+            "States.Timeout"
+          ],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 2,
+          "BackoffRate": 2.0,
+          "MaxDelaySeconds": 15,
+          "JitterStrategy": "FULL"
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.error",
+          "Next": "PersistExecutionError"
+        }
+      ],
+      "Next": "EvaluateRepairedPlan"
+    },
+    "EvaluateRepairedPlan": {
+      "Type": "Task",
+      "Resource": "${WfEvaluatePlanFunctionArn}",
+      "TimeoutSeconds": 15,
+      "ResultPath": "$.evaluation",
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException",
+            "Lambda.TooManyRequestsException",
+            "States.Timeout"
+          ],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 2,
+          "BackoffRate": 2.0,
+          "MaxDelaySeconds": 15,
+          "JitterStrategy": "FULL"
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.error",
+          "Next": "PersistExecutionError"
+        }
+      ],
+      "Next": "IsRepairedPlanValid"
+    },
+    "IsRepairedPlanValid": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "And": [
+            {
+              "Variable": "$.evaluation.valid",
+              "BooleanEquals": true
+            },
+            {
+              "Variable": "$.evaluation.hardViolationCount",
+              "NumericEquals": 0
+            }
+          ],
+          "Next": "PersistRepairedVersion"
+        }
+      ],
+      "Default": "PersistInfeasible"
+    },
+    "PersistRepairedVersion": {
+      "Type": "Task",
+      "Resource": "${WfPersistResultFunctionArn}",
+      "TimeoutSeconds": 15,
+      "Parameters": {
+        "action": "COMMIT_PLAN",
+        "weddingId.$": "$.weddingId",
+        "ownerId.$": "$.ownerId",
+        "executionId.$": "$.executionId",
+        "workflowType.$": "$.workflowType",
+        "expectedBaseVersion.$": "$.expectedBaseVersion",
+        "expectedWeddingRevision.$": "$.expectedWeddingRevision",
+        "seed.$": "$.seed",
+        "atHour.$": "$.atHour"
+      },
+      "ResultPath": "$.persist",
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException",
+            "Lambda.TooManyRequestsException",
+            "States.Timeout"
+          ],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 2,
+          "BackoffRate": 2.0,
+          "MaxDelaySeconds": 15,
+          "JitterStrategy": "FULL"
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.error",
+          "Next": "PersistExecutionError"
+        }
+      ],
+      "Next": "IsPlanCommitted"
+    },
+    "IsPlanCommitted": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Variable": "$.persist.committed",
+          "BooleanEquals": true,
+          "Next": "LateRsvpSucceeded"
+        }
+      ],
+      "Default": "FailConflict"
+    },
+    "LateRsvpSucceeded": {
+      "Type": "Succeed"
+    },
+    "FailConflict": {
+      "Type": "Fail",
+      "Error": "StaleBaseVersion",
+      "Cause": "Concurrent plan update or wedding edit occurred during Late RSVP repair."
+    },
+    "PersistInfeasible": {
+      "Type": "Task",
+      "Resource": "${WfPersistResultFunctionArn}",
+      "TimeoutSeconds": 10,
+      "Parameters": {
+        "action": "RECORD_INFEASIBLE",
+        "weddingId.$": "$.weddingId",
+        "ownerId.$": "$.ownerId",
+        "executionId.$": "$.executionId",
+        "workflowType.$": "$.workflowType",
+        "expectedBaseVersion.$": "$.expectedBaseVersion",
+        "expectedWeddingRevision.$": "$.expectedWeddingRevision",
+        "seed.$": "$.seed",
+        "atHour.$": "$.atHour",
+        "validation.$": "$.validation"
+      },
+      "ResultPath": "$.infeasible",
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException",
+            "Lambda.TooManyRequestsException"
+          ],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 2,
+          "BackoffRate": 2.0,
+          "JitterStrategy": "FULL"
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "Next": "FailWorkflow"
+        }
+      ],
+      "Next": "FailInfeasible"
+    },
+    "FailInfeasible": {
+      "Type": "Fail",
+      "Error": "PlanInfeasible",
+      "Cause": "Late RSVP guests could not be seated without breaking a hard constraint."
+    },
+    "PersistExecutionError": {
+      "Type": "Task",
+      "Resource": "${WfPersistResultFunctionArn}",
+      "TimeoutSeconds": 10,
+      "Parameters": {
+        "action": "RECORD_ERROR",
+        "weddingId.$": "$.weddingId",
+        "ownerId.$": "$.ownerId",
+        "executionId.$": "$.executionId",
+        "workflowType.$": "$.workflowType",
+        "expectedBaseVersion.$": "$.expectedBaseVersion",
+        "expectedWeddingRevision.$": "$.expectedWeddingRevision",
+        "seed.$": "$.seed",
+        "atHour.$": "$.atHour",
+        "error.$": "$.error"
+      },
+      "ResultPath": "$.recordedError",
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException",
+            "Lambda.TooManyRequestsException"
+          ],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 2,
+          "BackoffRate": 2.0,
+          "JitterStrategy": "FULL"
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "Next": "FailWorkflow"
+        }
+      ],
+      "Next": "FailWorkflow"
+    },
+    "FailWorkflow": {
+      "Type": "Fail",
+      "Error": "WorkflowExecutionError",
+      "Cause": "Late RSVP workflow failed due to an unexpected task error."
+    }
+  }
+}

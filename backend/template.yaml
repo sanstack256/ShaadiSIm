@@ -1,0 +1,538 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  ShaadiSim AWS Backend (ap-south-1): 11 Lambda functions, API Gateway HTTP API v2
+  with signed anonymous planner session authorizer, 2 Step Functions Standard workflows
+  (Auto-seat & Late RSVP), and single-table DynamoDB PAY_PER_REQUEST.
+
+Parameters:
+  Stage:
+    Type: String
+    Default: prod
+    AllowedValues:
+      - dev
+      - prod
+    Description: Deployment stage identifier.
+  AllowedOrigins:
+    Type: CommaDelimitedList
+    Default: 'http://127.0.0.1:5173,http://localhost:5173'
+    Description: Comma-separated allowed browser origins for HTTP API CORS (add live Amplify HTTPS URL at deploy time).
+  SessionSigningKeyParamName:
+    Type: String
+    Default: /shaadisim/prod/session-signing-key
+    Description: SSM Parameter Store SecureString name for HS256 session JWT signing key (provisioned out-of-band).
+  SessionSigningKeyPreviousParamName:
+    Type: String
+    Default: /shaadisim/prod/session-signing-key-previous
+    Description: Optional SSM Parameter Store SecureString name for previous signing key during rotation.
+
+Globals:
+  Function:
+    Runtime: nodejs22.x
+    Architectures:
+      - arm64
+    MemorySize: 512
+    Timeout: 15
+    Tracing: PassThrough
+    Environment:
+      Variables:
+        STAGE: !Ref Stage
+        NODE_OPTIONS: --enable-source-maps
+
+Resources:
+  # =========================================================================
+  # Tier 0: Persistence (Single-Table DynamoDB PAY_PER_REQUEST) & Log Groups
+  # =========================================================================
+  ShaadiSimTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub 'ShaadiSim-${Stage}'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+        - AttributeName: SK
+          AttributeType: S
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+        - AttributeName: SK
+          KeyType: RANGE
+      TimeToLiveSpecification:
+        AttributeName: expiresAt
+        Enabled: true
+      SSESpecification:
+        SSEEnabled: true
+
+  AutoSeatStateMachineLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/vendedlogs/states/ShaadiSim-${Stage}-AutoSeat'
+      RetentionInDays: 7
+
+  LateRsvpStateMachineLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/vendedlogs/states/ShaadiSim-${Stage}-LateRsvp'
+      RetentionInDays: 7
+
+  # =========================================================================
+  # Tier 1: API Gateway HTTP API v2 (with Lambda REQUEST Authorizer)
+  # =========================================================================
+  ShaadiSimHttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: !Ref Stage
+      CorsConfiguration:
+        AllowOrigins: !Ref AllowedOrigins
+        AllowHeaders:
+          - Authorization
+          - Content-Type
+          - Idempotency-Key
+        AllowMethods:
+          - GET
+          - POST
+          - PUT
+          - OPTIONS
+        MaxAge: 600
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 40
+        ThrottlingRateLimit: 20
+      RouteSettings:
+        'POST /sessions':
+          ThrottlingBurstLimit: 10
+          ThrottlingRateLimit: 5
+      Auth:
+        DefaultAuthorizer: PlannerSessionAuthorizer
+        Authorizers:
+          PlannerSessionAuthorizer:
+            FunctionArn: !GetAtt ApiAuthorizerFunction.Arn
+            AuthorizerPayloadFormatVersion: '2.0'
+            EnableSimpleResponses: true
+            Identity:
+              Headers:
+                - Authorization
+              ReauthorizeEvery: 60
+
+  # =========================================================================
+  # Tier 1: Edge / Auth / Data Lambdas (Functions #1 - #4)
+  # =========================================================================
+  ApiHealthFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: index.handler
+      MemorySize: 256
+      Timeout: 10
+      Events:
+        GetHealth:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ShaadiSimHttpApi
+            Path: /health
+            Method: GET
+            Auth:
+              Authorizer: NONE
+    Metadata:
+      BuildMethod: makefile
+
+  ApiSessionFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: index.handler
+      MemorySize: 256
+      Timeout: 10
+      Environment:
+        Variables:
+          SESSION_SIGNING_KEY_PARAM: !Ref SessionSigningKeyParamName
+      Policies:
+        - Statement:
+            - Sid: ReadSessionSigningKey
+              Effect: Allow
+              Action:
+                - ssm:GetParameter
+              Resource: !Sub 'arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SessionSigningKeyParamName}'
+            - Sid: DecryptSsmParameterViaSsm
+              Effect: Allow
+              Action:
+                - kms:Decrypt
+              Resource: !Sub 'arn:aws:kms:${AWS::Region}:${AWS::AccountId}:key/*'
+              Condition:
+                StringEquals:
+                  kms:ViaService: !Sub 'ssm.${AWS::Region}.amazonaws.com'
+      Events:
+        PostSessions:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ShaadiSimHttpApi
+            Path: /sessions
+            Method: POST
+            Auth:
+              Authorizer: NONE
+    Metadata:
+      BuildMethod: makefile
+
+  ApiAuthorizerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: index.handler
+      MemorySize: 256
+      Timeout: 10
+      Environment:
+        Variables:
+          SESSION_SIGNING_KEY_PARAM: !Ref SessionSigningKeyParamName
+          SESSION_SIGNING_KEY_PREVIOUS_PARAM: !Ref SessionSigningKeyPreviousParamName
+      Policies:
+        - Statement:
+            - Sid: ReadSessionSigningKeys
+              Effect: Allow
+              Action:
+                - ssm:GetParameter
+              Resource:
+                - !Sub 'arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SessionSigningKeyParamName}'
+                - !Sub 'arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SessionSigningKeyPreviousParamName}'
+            - Sid: DecryptSsmParameterViaSsm
+              Effect: Allow
+              Action:
+                - kms:Decrypt
+              Resource: !Sub 'arn:aws:kms:${AWS::Region}:${AWS::AccountId}:key/*'
+              Condition:
+                StringEquals:
+                  kms:ViaService: !Sub 'ssm.${AWS::Region}.amazonaws.com'
+    Metadata:
+      BuildMethod: makefile
+
+  ApiWeddingFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: index.handler
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref ShaadiSimTable
+      Policies:
+        - Statement:
+            - Sid: WeddingTableAccess
+              Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+                - dynamodb:UpdateItem
+              Resource: !GetAtt ShaadiSimTable.Arn
+      Events:
+        GetWedding:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ShaadiSimHttpApi
+            Path: /weddings/{weddingId}
+            Method: GET
+        PutWedding:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ShaadiSimHttpApi
+            Path: /weddings/{weddingId}
+            Method: PUT
+    Metadata:
+      BuildMethod: makefile
+
+  # =========================================================================
+  # Tier 1: Step Functions Workflow Task Lambdas (Functions #7 - #11)
+  # =========================================================================
+  WfValidateInputFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: index.handler
+      Timeout: 15
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref ShaadiSimTable
+      Policies:
+        - Statement:
+            - Sid: ValidateReadAndStepUpdate
+              Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:UpdateItem
+              Resource: !GetAtt ShaadiSimTable.Arn
+    Metadata:
+      BuildMethod: makefile
+
+  WfSolveSeatingFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: index.handler
+      MemorySize: 1024
+      Timeout: 30
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref ShaadiSimTable
+      Policies:
+        - Statement:
+            - Sid: SolveReadAndStageCandidate
+              Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+                - dynamodb:UpdateItem
+              Resource: !GetAtt ShaadiSimTable.Arn
+    Metadata:
+      BuildMethod: makefile
+
+  WfRepairRsvpFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: index.handler
+      MemorySize: 1024
+      Timeout: 30
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref ShaadiSimTable
+      Policies:
+        - Statement:
+            - Sid: RepairReadAndStageCandidate
+              Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+                - dynamodb:UpdateItem
+              Resource: !GetAtt ShaadiSimTable.Arn
+    Metadata:
+      BuildMethod: makefile
+
+  WfEvaluatePlanFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: index.handler
+      Timeout: 15
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref ShaadiSimTable
+      Policies:
+        - Statement:
+            - Sid: EvaluateReadAndStageResult
+              Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+                - dynamodb:UpdateItem
+              Resource: !GetAtt ShaadiSimTable.Arn
+    Metadata:
+      BuildMethod: makefile
+
+  WfPersistResultFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: index.handler
+      Timeout: 15
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref ShaadiSimTable
+      Policies:
+        - Statement:
+            - Sid: CommitPlanAndExecutionUpdates
+              Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+                - dynamodb:UpdateItem
+              Resource: !GetAtt ShaadiSimTable.Arn
+    Metadata:
+      BuildMethod: makefile
+
+  # =========================================================================
+  # Tier 2: Step Functions Standard State Machines (Auto-Seat & Late RSVP)
+  # =========================================================================
+  ShaadiSimAutoSeatStateMachine:
+    Type: AWS::Serverless::StateMachine
+    Properties:
+      Name: !Sub 'ShaadiSim-${Stage}-AutoSeat'
+      Type: STANDARD
+      DefinitionUri: statemachines/auto-seat.asl.json
+      DefinitionSubstitutions:
+        WfValidateInputFunctionArn: !GetAtt WfValidateInputFunction.Arn
+        WfSolveSeatingFunctionArn: !GetAtt WfSolveSeatingFunction.Arn
+        WfEvaluatePlanFunctionArn: !GetAtt WfEvaluatePlanFunction.Arn
+        WfPersistResultFunctionArn: !GetAtt WfPersistResultFunction.Arn
+      Logging:
+        Level: ERROR
+        IncludeExecutionData: false
+        Destinations:
+          - CloudWatchLogsLogGroup:
+              LogGroupArn: !GetAtt AutoSeatStateMachineLogGroup.Arn
+      Policies:
+        - LambdaInvokePolicy:
+            FunctionName: !Ref WfValidateInputFunction
+        - LambdaInvokePolicy:
+            FunctionName: !Ref WfSolveSeatingFunction
+        - LambdaInvokePolicy:
+            FunctionName: !Ref WfEvaluatePlanFunction
+        - LambdaInvokePolicy:
+            FunctionName: !Ref WfPersistResultFunction
+        - Statement:
+            - Sid: StepFunctionsCloudWatchLogging
+              Effect: Allow
+              Action:
+                - logs:CreateLogDelivery
+                - logs:GetLogDelivery
+                - logs:UpdateLogDelivery
+                - logs:DeleteLogDelivery
+                - logs:ListLogDeliveries
+                - logs:PutResourcePolicy
+                - logs:DescribeResourcePolicies
+                - logs:DescribeLogGroups
+              Resource: '*'
+
+  ShaadiSimLateRsvpStateMachine:
+    Type: AWS::Serverless::StateMachine
+    Properties:
+      Name: !Sub 'ShaadiSim-${Stage}-LateRsvp'
+      Type: STANDARD
+      DefinitionUri: statemachines/late-rsvp.asl.json
+      DefinitionSubstitutions:
+        WfValidateInputFunctionArn: !GetAtt WfValidateInputFunction.Arn
+        WfRepairRsvpFunctionArn: !GetAtt WfRepairRsvpFunction.Arn
+        WfEvaluatePlanFunctionArn: !GetAtt WfEvaluatePlanFunction.Arn
+        WfPersistResultFunctionArn: !GetAtt WfPersistResultFunction.Arn
+      Logging:
+        Level: ERROR
+        IncludeExecutionData: false
+        Destinations:
+          - CloudWatchLogsLogGroup:
+              LogGroupArn: !GetAtt LateRsvpStateMachineLogGroup.Arn
+      Policies:
+        - LambdaInvokePolicy:
+            FunctionName: !Ref WfValidateInputFunction
+        - LambdaInvokePolicy:
+            FunctionName: !Ref WfRepairRsvpFunction
+        - LambdaInvokePolicy:
+            FunctionName: !Ref WfEvaluatePlanFunction
+        - LambdaInvokePolicy:
+            FunctionName: !Ref WfPersistResultFunction
+        - Statement:
+            - Sid: StepFunctionsCloudWatchLogging
+              Effect: Allow
+              Action:
+                - logs:CreateLogDelivery
+                - logs:GetLogDelivery
+                - logs:UpdateLogDelivery
+                - logs:DeleteLogDelivery
+                - logs:ListLogDeliveries
+                - logs:PutResourcePolicy
+                - logs:DescribeResourcePolicies
+                - logs:DescribeLogGroups
+              Resource: '*'
+
+  # =========================================================================
+  # Tier 3: Workflow Dispatch & Plans API Lambdas (Functions #5 & #6)
+  # =========================================================================
+  ApiWorkflowsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: index.handler
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref ShaadiSimTable
+          AUTO_SEAT_STATE_MACHINE_ARN: !Ref ShaadiSimAutoSeatStateMachine
+          LATE_RSVP_STATE_MACHINE_ARN: !Ref ShaadiSimLateRsvpStateMachine
+      Policies:
+        - Statement:
+            - Sid: WorkflowDispatchDynamoAccess
+              Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+                - dynamodb:UpdateItem
+                - dynamodb:DeleteItem
+              Resource: !GetAtt ShaadiSimTable.Arn
+            - Sid: StartScopedStateMachines
+              Effect: Allow
+              Action:
+                - states:StartExecution
+              Resource:
+                - !Ref ShaadiSimAutoSeatStateMachine
+                - !Ref ShaadiSimLateRsvpStateMachine
+      Events:
+        PostAutoSeat:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ShaadiSimHttpApi
+            Path: /weddings/{weddingId}/auto-seat
+            Method: POST
+        PostLateRsvp:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ShaadiSimHttpApi
+            Path: /weddings/{weddingId}/late-rsvp
+            Method: POST
+    Metadata:
+      BuildMethod: makefile
+
+  ApiPlansFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: index.handler
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref ShaadiSimTable
+          AUTO_SEAT_STATE_MACHINE_ARN: !Ref ShaadiSimAutoSeatStateMachine
+          LATE_RSVP_STATE_MACHINE_ARN: !Ref ShaadiSimLateRsvpStateMachine
+      Policies:
+        - Statement:
+            - Sid: PlansAndExecutionsReadReconcile
+              Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:Query
+                - dynamodb:UpdateItem
+              Resource: !GetAtt ShaadiSimTable.Arn
+            - Sid: DescribeScopedExecutions
+              Effect: Allow
+              Action:
+                - states:DescribeExecution
+              Resource:
+                - !Sub 'arn:aws:states:${AWS::Region}:${AWS::AccountId}:execution:ShaadiSim-${Stage}-AutoSeat:*'
+                - !Sub 'arn:aws:states:${AWS::Region}:${AWS::AccountId}:execution:ShaadiSim-${Stage}-LateRsvp:*'
+      Events:
+        GetExecution:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ShaadiSimHttpApi
+            Path: /weddings/{weddingId}/executions/{executionId}
+            Method: GET
+        GetLatestPlan:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ShaadiSimHttpApi
+            Path: /weddings/{weddingId}/plans/latest
+            Method: GET
+        GetPlanVersion:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ShaadiSimHttpApi
+            Path: /weddings/{weddingId}/plans/{version}
+            Method: GET
+    Metadata:
+      BuildMethod: makefile
+
+Outputs:
+  HttpApiBaseUrl:
+    Description: API Gateway HTTP API v2 base URL (set as VITE_API_BASE_URL in Amplify Hosting)
+    Value: !Sub 'https://${ShaadiSimHttpApi}.execute-api.${AWS::Region}.amazonaws.com/${Stage}'
+  DynamoDbTableName:
+    Description: Single-table DynamoDB name
+    Value: !Ref ShaadiSimTable
+  AutoSeatStateMachineArn:
+    Description: Step Functions Standard ARN for Auto-seat workflow
+    Value: !Ref ShaadiSimAutoSeatStateMachine
+  LateRsvpStateMachineArn:
+    Description: Step Functions Standard ARN for Late RSVP repair workflow
+    Value: !Ref ShaadiSimLateRsvpStateMachine

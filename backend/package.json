@@ -1,0 +1,24 @@
+{
+  "name": "shaadisim-backend",
+  "private": true,
+  "version": "0.1.0",
+  "description": "ShaadiSim AWS SAM backend — 11 Lambda functions, HTTP API v2, Step Functions Standard, DynamoDB",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@aws-sdk/client-dynamodb": "^3.799.0",
+    "@aws-sdk/client-sfn": "^3.799.0",
+    "@aws-sdk/client-ssm": "^3.799.0",
+    "@aws-sdk/lib-dynamodb": "^3.799.0"
+  },
+  "devDependencies": {
+    "@types/aws-lambda": "^8.10.148",
+    "@types/node": "^22.15.3",
+    "esbuild": "^0.25.2",
+    "typescript": "~5.8.3",
+    "vitest": "^3.1.2"
+  }
+}

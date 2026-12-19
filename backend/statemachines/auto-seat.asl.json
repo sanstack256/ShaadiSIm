@@ -1,0 +1,285 @@
+{
+  "Comment": "ShaadiSim Auto-Seat Standard Workflow: Validate -> Solve -> Evaluate -> Atomic Persist",
+  "StartAt": "ValidateWeddingInput",
+  "States": {
+    "ValidateWeddingInput": {
+      "Type": "Task",
+      "Resource": "${WfValidateInputFunctionArn}",
+      "TimeoutSeconds": 15,
+      "Parameters": {
+        "weddingId.$": "$.weddingId",
+        "ownerId.$": "$.ownerId",
+        "executionId.$": "$.executionId",
+        "workflowType.$": "$.workflowType",
+        "expectedBaseVersion.$": "$.expectedBaseVersion",
+        "expectedWeddingRevision.$": "$.expectedWeddingRevision",
+        "seed.$": "$.seed",
+        "atHour.$": "$.atHour",
+        "mode": "AUTO_SEAT"
+      },
+      "ResultPath": "$.validation",
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException",
+            "Lambda.TooManyRequestsException",
+            "States.Timeout"
+          ],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 2,
+          "BackoffRate": 2.0,
+          "MaxDelaySeconds": 15,
+          "JitterStrategy": "FULL"
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.error",
+          "Next": "PersistExecutionError"
+        }
+      ],
+      "Next": "IsInputFeasible"
+    },
+    "IsInputFeasible": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Variable": "$.validation.feasible",
+          "BooleanEquals": true,
+          "Next": "SolveSeating"
+        }
+      ],
+      "Default": "PersistInfeasible"
+    },
+    "SolveSeating": {
+      "Type": "Task",
+      "Resource": "${WfSolveSeatingFunctionArn}",
+      "TimeoutSeconds": 30,
+      "ResultPath": "$.solve",
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException",
+            "Lambda.TooManyRequestsException",
+            "States.Timeout"
+          ],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 2,
+          "BackoffRate": 2.0,
+          "MaxDelaySeconds": 15,
+          "JitterStrategy": "FULL"
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.error",
+          "Next": "PersistExecutionError"
+        }
+      ],
+      "Next": "EvaluatePlan"
+    },
+    "EvaluatePlan": {
+      "Type": "Task",
+      "Resource": "${WfEvaluatePlanFunctionArn}",
+      "TimeoutSeconds": 15,
+      "ResultPath": "$.evaluation",
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException",
+            "Lambda.TooManyRequestsException",
+            "States.Timeout"
+          ],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 2,
+          "BackoffRate": 2.0,
+          "MaxDelaySeconds": 15,
+          "JitterStrategy": "FULL"
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.error",
+          "Next": "PersistExecutionError"
+        }
+      ],
+      "Next": "IsPlanValid"
+    },
+    "IsPlanValid": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "And": [
+            {
+              "Variable": "$.evaluation.valid",
+              "BooleanEquals": true
+            },
+            {
+              "Variable": "$.evaluation.hardViolationCount",
+              "NumericEquals": 0
+            }
+          ],
+          "Next": "PersistPlanVersion"
+        }
+      ],
+      "Default": "PersistInfeasible"
+    },
+    "PersistPlanVersion": {
+      "Type": "Task",
+      "Resource": "${WfPersistResultFunctionArn}",
+      "TimeoutSeconds": 15,
+      "Parameters": {
+        "action": "COMMIT_PLAN",
+        "weddingId.$": "$.weddingId",
+        "ownerId.$": "$.ownerId",
+        "executionId.$": "$.executionId",
+        "workflowType.$": "$.workflowType",
+        "expectedBaseVersion.$": "$.expectedBaseVersion",
+        "expectedWeddingRevision.$": "$.expectedWeddingRevision",
+        "seed.$": "$.seed",
+        "atHour.$": "$.atHour"
+      },
+      "ResultPath": "$.persist",
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException",
+            "Lambda.TooManyRequestsException",
+            "States.Timeout"
+          ],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 2,
+          "BackoffRate": 2.0,
+          "MaxDelaySeconds": 15,
+          "JitterStrategy": "FULL"
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.error",
+          "Next": "PersistExecutionError"
+        }
+      ],
+      "Next": "IsPlanCommitted"
+    },
+    "IsPlanCommitted": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Variable": "$.persist.committed",
+          "BooleanEquals": true,
+          "Next": "AutoSeatSucceeded"
+        }
+      ],
+      "Default": "FailConflict"
+    },
+    "AutoSeatSucceeded": {
+      "Type": "Succeed"
+    },
+    "FailConflict": {
+      "Type": "Fail",
+      "Error": "StaleBaseVersion",
+      "Cause": "Concurrent plan update or wedding edit occurred during execution."
+    },
+    "PersistInfeasible": {
+      "Type": "Task",
+      "Resource": "${WfPersistResultFunctionArn}",
+      "TimeoutSeconds": 10,
+      "Parameters": {
+        "action": "RECORD_INFEASIBLE",
+        "weddingId.$": "$.weddingId",
+        "ownerId.$": "$.ownerId",
+        "executionId.$": "$.executionId",
+        "workflowType.$": "$.workflowType",
+        "expectedBaseVersion.$": "$.expectedBaseVersion",
+        "expectedWeddingRevision.$": "$.expectedWeddingRevision",
+        "seed.$": "$.seed",
+        "atHour.$": "$.atHour",
+        "validation.$": "$.validation"
+      },
+      "ResultPath": "$.infeasible",
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException",
+            "Lambda.TooManyRequestsException"
+          ],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 2,
+          "BackoffRate": 2.0,
+          "JitterStrategy": "FULL"
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "Next": "FailWorkflow"
+        }
+      ],
+      "Next": "FailInfeasible"
+    },
+    "FailInfeasible": {
+      "Type": "Fail",
+      "Error": "PlanInfeasible",
+      "Cause": "Seating constraints could not be satisfied simultaneously."
+    },
+    "PersistExecutionError": {
+      "Type": "Task",
+      "Resource": "${WfPersistResultFunctionArn}",
+      "TimeoutSeconds": 10,
+      "Parameters": {
+        "action": "RECORD_ERROR",
+        "weddingId.$": "$.weddingId",
+        "ownerId.$": "$.ownerId",
+        "executionId.$": "$.executionId",
+        "workflowType.$": "$.workflowType",
+        "expectedBaseVersion.$": "$.expectedBaseVersion",
+        "expectedWeddingRevision.$": "$.expectedWeddingRevision",
+        "seed.$": "$.seed",
+        "atHour.$": "$.atHour",
+        "error.$": "$.error"
+      },
+      "ResultPath": "$.recordedError",
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException",
+            "Lambda.TooManyRequestsException"
+          ],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 2,
+          "BackoffRate": 2.0,
+          "JitterStrategy": "FULL"
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "Next": "FailWorkflow"
+        }
+      ],
+      "Next": "FailWorkflow"
+    },
+    "FailWorkflow": {
+      "Type": "Fail",
+      "Error": "WorkflowExecutionError",
+      "Cause": "Workflow failed due to an unexpected task error."
+    }
+  }
+}

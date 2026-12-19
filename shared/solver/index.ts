@@ -1,19 +1,49 @@
 export { createPrng, type SeededPrng } from './prng';
 export {
-  computeWarmthMap,
+  DEFAULT_SCORING_WEIGHTS,
+  DEFAULT_SEARCH_BUDGET,
+  DEFAULT_WARMTH_POLICY,
   DRAUGHT_THRESHOLD,
-  getZoneStrengthAtHour,
-  pointInPolygon,
-  WARM_TABLE_THRESHOLD,
-} from './warmth';
-export {
-  buildSymmetricKeepApartMap,
-  checkFeasibility,
-  evaluatePlan,
   isElder,
   needsWheelchair,
-  validateConstraints,
+  requiresDraughtFreeSeat,
+  resolveScoringWeights,
+  resolveSearchBudget,
+  resolveWarmthPolicy,
   wantsWarmth,
+  WARM_TABLE_THRESHOLD,
+} from './policy';
+export { validateSolverInputs } from './validate';
+export {
+  buildConflictGraph,
+  buildSymmetricKeepApartMap,
+} from './conflictGraph';
+export {
+  computeWarmthMap,
+  findAisleObstructingTables,
+  getZoneStrengthAtHour,
+  isStrictlyInsidePolygon,
+  pointInPolygon,
+} from './warmth';
+export { checkFeasibility } from './feasibility';
+export {
+  computeJainFairness,
+  evaluatePlan,
+  validateConstraints,
 } from './evaluate';
-export { materializePlan, solveSeating } from './solve';
+export {
+  explainFamilySplit,
+  explainGuestPlacement,
+  explainRejection,
+  explainRepairResult,
+  explainTableSuitability,
+} from './explain';
+export {
+  CANDIDATE_RANKING_RULE,
+  generateCandidatePlan,
+  materializePlan,
+  rankCandidates,
+  solveMultiSeed,
+  solveSeating,
+} from './solve';
 export { repairLateRsvp } from './repair';

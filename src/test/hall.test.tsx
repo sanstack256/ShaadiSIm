@@ -154,7 +154,9 @@ describe('Stage 2: Floor plan SVG & 400 distinct seat identities', () => {
     expect(whyTab).toHaveAttribute('aria-selected', 'true');
     const whyPanel = screen.getByRole('tabpanel', { name: /Why\?/i });
     expect(within(whyPanel).getByText(/Table 5/i)).toBeInTheDocument();
-    expect(within(whyPanel).getByText(/Warmth index/i)).toBeInTheDocument();
+    expect(
+      within(whyPanel).getAllByText(/warmth index/i).length,
+    ).toBeGreaterThanOrEqual(1);
   });
 });
 

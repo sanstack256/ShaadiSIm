@@ -35,3 +35,14 @@
     - `WarmthTimeline.tsx` and the `Why?` panel display the exact configured `0–100` warmth/draught indices and hourly zone strength percentages from `HallZone.schedule` rather than inventing °C readings or physical distances not present in the venue model.
 11. **Explicit Stage 3 boundary on Auto-seat & Late RSVP dock controls:**
     - Auto-seat and Late RSVP Repair buttons in the bottom action dock remain visibly disabled with explanatory tooltips pending Stage 3 AWS Step Functions integration—no fake backend responses are simulated.
+
+## Stage 3: Intelligence Engine, Constraint Optimisation & Repair (2026-12-19)
+
+12. **Backward-compatible modular expansion of `shared/solver/`:**
+    - Kept `shared/solver/` as the sole canonical computation engine imported by both React (`src/`) and AWS Lambdas (`backend/`). Added `policy.ts`, `validate.ts`, `conflictGraph.ts`, `feasibility.ts`, and `explain.ts` while preserving every existing positional function signature (`solveSeating`, `evaluatePlan`, `repairLateRsvp`, `checkFeasibility`, `computeWarmthMap`) via optional trailing `SolverOptions` / `WarmthPolicy` arguments.
+13. **Explicit separation of `proven_infeasible`, `structural_conflict`, `incomplete_information`, and `search_budget_exhausted`:**
+    - Prevents the solver from labeling an unproven heuristic budget timeout as mathematical impossibility, while reporting exact capacity and keep-apart clique lower-bound shortages when infeasibility IS proven.
+14. **Three genuinely distinct Late RSVP repair strategies (`direct_insertion`, `minimal_swap`, `local_reshuffle`):**
+    - Replaced duplicate seeded minimal-move passes with distinct algorithms: zero-move direct open-seat insertion (proven minimum when feasible), 1-hop/2-hop minimal swap, and family-consolidating local neighbourhood reshuffle (freezing untouched tables), plus a clearly labeled `bounded_rebalance` fallback.
+15. **Non-double-counted `harmony` subscore & hard-violation score cap:**
+    - `harmony` evaluates soft `keepClose` co-location on non-contradictory pairs (multiplied by `keepApartRate`), and any plan with `hardViolationCount > 0` is marked `status: 'invalid'` with `score <= 49` so hard violations are never masked by soft preference scores.

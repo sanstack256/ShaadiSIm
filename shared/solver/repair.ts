@@ -1,24 +1,33 @@
 import type {
+  FeasibilityStatus,
   Guest,
   GuestId,
   HallZone,
   LateRsvpDelta,
   MoveRecord,
+  OptimalityGuarantee,
   RepairOption,
   RepairResult,
+  RepairStrategyKind,
   SeatAssignment,
   SeatingPlan,
   SeatingTable,
+  SolverOptions,
+  StructuredExplanation,
   WarmthMap,
+  WarmthPolicy,
 } from '../domain/types';
+import { buildConflictGraph } from './conflictGraph';
+import { evaluatePlan } from './evaluate';
+import { explainRepairResult } from './explain';
+import { checkFeasibility } from './feasibility';
 import {
-  buildSymmetricKeepApartMap,
-  checkFeasibility,
-  evaluatePlan,
   isElder,
   needsWheelchair,
+  requiresDraughtFreeSeat,
+  resolveWarmthPolicy,
   wantsWarmth,
-} from './evaluate';
+} from './policy';
 import { createPrng } from './prng';
 import { solveSeating } from './solve';
 import { computeWarmthMap } from './warmth';
@@ -26,6 +35,11 @@ import { computeWarmthMap } from './warmth';
 interface RepairWorkingState {
   readonly seats: Map<GuestId, SeatAssignment>;
   readonly tableOccupants: Map<string, Set<GuestId>>;
+}
+
+interface StrategyCandidate {
+  readonly plan: SeatingPlan;
+  readonly reasonByGuest: Map<GuestId, string>;
 }
 
 function clonePlanToState(
@@ -85,7 +99,8 @@ function isHardValidPlacement(
   table: SeatingTable,
   occupants: ReadonlySet<GuestId>,
   warmthMap: WarmthMap,
-  keepApartMap: Map<GuestId, Set<GuestId>>,
+  keepApartMap: ReadonlyMap<GuestId, ReadonlySet<GuestId>>,
+  policy: WarmthPolicy,
   ignoreGuestId?: GuestId,
 ): boolean {
   const currentSize =
@@ -98,7 +113,10 @@ function isHardValidPlacement(
   if (needsWheelchair(guest) && !table.accessible) {
     return false;
   }
-  if (isElder(guest) && warmthMap.tables[table.id]?.isInDraught) {
+  if (
+    requiresDraughtFreeSeat(guest, policy) &&
+    warmthMap.tables[table.id]?.isInDraught
+  ) {
     return false;
   }
   const enemies = keepApartMap.get(guest.id);
@@ -113,9 +131,9 @@ function isHardValidPlacement(
   return true;
 }
 
-function moveCostWeight(guest: Guest): number {
+function moveCostWeight(guest: Guest, policy: WarmthPolicy): number {
   let cost = 10;
-  if (isElder(guest)) cost += 8;
+  if (isElder(guest) || requiresDraughtFreeSeat(guest, policy)) cost += 8;
   if (needsWheelchair(guest)) cost += 10;
   return cost;
 }
@@ -137,6 +155,42 @@ function placeInState(
   return assignment;
 }
 
+function stateToPlan(
+  state: RepairWorkingState,
+  version: number,
+  seed: number,
+  atHour: number,
+): SeatingPlan {
+  const seatsObj: Record<GuestId, SeatAssignment> = {};
+  for (const [gid, assignment] of state.seats.entries()) {
+    seatsObj[gid] = { tableId: assignment.tableId, seat: assignment.seat };
+  }
+  return {
+    seats: seatsObj,
+    version,
+    seed,
+    atHour,
+  };
+}
+
+function sortArrivingGuests(
+  newGuests: readonly Guest[],
+  policy: WarmthPolicy,
+): Guest[] {
+  return [...newGuests].sort((a, b) => {
+    const aW =
+      (needsWheelchair(a) ? 4 : 0) +
+      (requiresDraughtFreeSeat(a, policy) ? 2 : 0) +
+      (a.keepApart.length > 0 ? 1 : 0);
+    const bW =
+      (needsWheelchair(b) ? 4 : 0) +
+      (requiresDraughtFreeSeat(b, policy) ? 2 : 0) +
+      (b.keepApart.length > 0 ? 1 : 0);
+    if (aW !== bW) return bW - aW;
+    return a.id.localeCompare(b.id);
+  });
+}
+
 function buildMoveRecords(
   currentPlan: SeatingPlan,
   repairedPlan: SeatingPlan,
@@ -144,9 +198,15 @@ function buildMoveRecords(
   newGuestIds: Set<GuestId>,
   tableById: Map<string, SeatingTable>,
   reasonByGuest: Map<GuestId, string>,
-): { moves: MoveRecord[]; existingMovedCount: number } {
+): {
+  moves: MoveRecord[];
+  newGuestAssignments: MoveRecord[];
+  existingGuestsMoved: MoveRecord[];
+  existingMovedCount: number;
+} {
   const moves: MoveRecord[] = [];
-  let existingMovedCount = 0;
+  const newGuestAssignments: MoveRecord[] = [];
+  const existingGuestsMoved: MoveRecord[] = [];
 
   for (const guest of allGuests) {
     const before = currentPlan.seats[guest.id] ?? null;
@@ -155,7 +215,7 @@ function buildMoveRecords(
 
     if (newGuestIds.has(guest.id) || !before) {
       const targetTable = tableById.get(after.tableId);
-      moves.push({
+      const record: MoveRecord = {
         guestId: guest.id,
         guestName: guest.name,
         fromTableId: null,
@@ -165,12 +225,13 @@ function buildMoveRecords(
         reason:
           reasonByGuest.get(guest.id) ??
           `Seated late RSVP guest at ${targetTable?.label ?? after.tableId}.`,
-      });
+      };
+      moves.push(record);
+      newGuestAssignments.push(record);
     } else if (before.tableId !== after.tableId) {
-      existingMovedCount += 1;
       const fromTable = tableById.get(before.tableId);
       const toTable = tableById.get(after.tableId);
-      moves.push({
+      const record: MoveRecord = {
         guestId: guest.id,
         guestName: guest.name,
         fromTableId: before.tableId,
@@ -179,12 +240,19 @@ function buildMoveRecords(
         toSeat: after.seat,
         reason:
           reasonByGuest.get(guest.id) ??
-          `Moved from ${fromTable?.label ?? before.tableId} to ${toTable?.label ?? after.tableId} to make room for late RSVP.`,
-      });
+          `Moved from ${fromTable?.label ?? before.tableId} to ${toTable?.label ?? after.tableId} to accommodate late RSVP.`,
+      };
+      moves.push(record);
+      existingGuestsMoved.push(record);
     }
   }
 
-  return { moves, existingMovedCount };
+  return {
+    moves,
+    newGuestAssignments,
+    existingGuestsMoved,
+    existingMovedCount: existingGuestsMoved.length,
+  };
 }
 
 function planFingerprint(plan: SeatingPlan): string {
@@ -194,189 +262,45 @@ function planFingerprint(plan: SeatingPlan): string {
     .join('|');
 }
 
-function runMinimalMoveStrategy(
+/**
+ * STRATEGY 1 — Direct Insertion (strictly 0 existing guests moved).
+ * Places every arriving guest directly into an available compatible seat,
+ * optimising family co-location and warmth among open seats. Returns `null`
+ * if any arrival requires relocating an existing guest.
+ */
+function runDirectInsertionStrategy(
   currentPlan: SeatingPlan,
   newGuests: readonly Guest[],
-  allGuests: readonly Guest[],
   tables: readonly SeatingTable[],
-  zones: readonly HallZone[],
   warmthMap: WarmthMap,
-  keepApartMap: Map<GuestId, Set<GuestId>>,
+  keepApartMap: ReadonlyMap<GuestId, ReadonlySet<GuestId>>,
   guestById: Map<GuestId, Guest>,
-  tableById: Map<string, SeatingTable>,
   removedIds: Set<GuestId>,
-  preferSameTableForNewFamily: boolean,
+  policy: WarmthPolicy,
   seed: number,
   atHour: number,
-): { plan: SeatingPlan; reasonByGuest: Map<GuestId, string> } | null {
+): StrategyCandidate | null {
   const state = clonePlanToState(currentPlan, tables, removedIds);
   const reasonByGuest = new Map<GuestId, string>();
   const prng = createPrng(seed);
-  const newGuestIds = new Set(newGuests.map((g) => g.id));
+  const orderedNew = sortArrivingGuests(newGuests, policy);
 
-  // Place most constrained late guests first
-  const orderedNew = [...newGuests].sort((a, b) => {
-    const aW = (needsWheelchair(a) ? 4 : 0) + (isElder(a) ? 2 : 0);
-    const bW = (needsWheelchair(b) ? 4 : 0) + (isElder(b) ? 2 : 0);
-    if (aW !== bW) return bW - aW;
-    return a.id.localeCompare(b.id);
-  });
-
-  // Strategy B: attempt to seat the entire late family together at one best table by minimal vacating
-  if (preferSameTableForNewFamily && orderedNew.length > 1) {
-    const groupNeedsAccessible = orderedNew.some(needsWheelchair);
-    const groupHasElder = orderedNew.some(isElder);
-
-    let bestAnchorTable: SeatingTable | null = null;
-    let bestEvictions: { guest: Guest; targetTable: SeatingTable }[] | null = null;
-    let bestCost = Number.POSITIVE_INFINITY;
-
-    for (const table of tables) {
-      if (table.capacity < orderedNew.length) continue;
-      if (groupNeedsAccessible && !table.accessible) continue;
-      if (groupHasElder && warmthMap.tables[table.id]?.isInDraught) continue;
-
-      const occupants = state.tableOccupants.get(table.id) ?? new Set<GuestId>();
-      const neededVacancies = Math.max(0, occupants.size + orderedNew.length - table.capacity);
-
-      // Find any existing occupants who conflict with any incoming guest
-      const forcedEvictIds = new Set<GuestId>();
-      for (const occId of occupants) {
-        for (const incoming of orderedNew) {
-          if (keepApartMap.get(incoming.id)?.has(occId)) {
-            forcedEvictIds.add(occId);
-          }
-        }
-      }
-
-      const candidateEvicts: Guest[] = [];
-      for (const occId of occupants) {
-        const occ = guestById.get(occId);
-        if (!occ || newGuestIds.has(occId)) continue;
-        candidateEvicts.push(occ);
-      }
-
-      candidateEvicts.sort((a, b) => {
-        const aForced = forcedEvictIds.has(a.id) ? -1000 : 0;
-        const bForced = forcedEvictIds.has(b.id) ? -1000 : 0;
-        return aForced + moveCostWeight(a) - (bForced + moveCostWeight(b));
-      });
-
-      const totalToEvict = Math.max(neededVacancies, forcedEvictIds.size);
-      if (totalToEvict > candidateEvicts.length) continue;
-
-      // Greedily simulate finding valid destinations for the evicted guests
-      const plannedEvictions: { guest: Guest; targetTable: SeatingTable }[] = [];
-      const tempCounts = new Map<string, number>(
-        tables.map((t) => [t.id, state.tableOccupants.get(t.id)?.size ?? 0]),
-      );
-
-      let possible = true;
-      let cost = 0;
-
-      for (const evictGuest of candidateEvicts) {
-        if (
-          plannedEvictions.length >= totalToEvict &&
-          !forcedEvictIds.has(evictGuest.id)
-        ) {
-          break;
-        }
-
-        let dest: SeatingTable | null = null;
-        let destScore = Number.NEGATIVE_INFINITY;
-
-        for (const altTable of tables) {
-          if (altTable.id === table.id) continue;
-          const altCount = tempCounts.get(altTable.id) ?? 0;
-          if (altCount >= altTable.capacity) continue;
-          const altOccs = state.tableOccupants.get(altTable.id) ?? new Set<GuestId>();
-          if (
-            !isHardValidPlacement(
-              evictGuest,
-              altTable,
-              altOccs,
-              warmthMap,
-              keepApartMap,
-            )
-          ) {
-            continue;
-          }
-          const thermal = warmthMap.tables[altTable.id];
-          const s = (wantsWarmth(evictGuest) ? (thermal?.warmthScore ?? 0) : 10) + prng.next();
-          if (s > destScore) {
-            destScore = s;
-            dest = altTable;
-          }
-        }
-
-        if (!dest) {
-          if (forcedEvictIds.has(evictGuest.id)) {
-            possible = false;
-            break;
-          }
-          continue;
-        }
-
-        plannedEvictions.push({ guest: evictGuest, targetTable: dest });
-        tempCounts.set(dest.id, (tempCounts.get(dest.id) ?? 0) + 1);
-        cost += moveCostWeight(evictGuest);
-      }
-
-      if (possible && plannedEvictions.length >= totalToEvict) {
-        const thermalBonus = groupHasElder
-          ? -(warmthMap.tables[table.id]?.warmthScore ?? 0) * 0.2
-          : 0;
-        const totalCost = cost + thermalBonus;
-        if (totalCost < bestCost) {
-          bestCost = totalCost;
-          bestAnchorTable = table;
-          bestEvictions = plannedEvictions;
-        }
-      }
-    }
-
-    if (bestAnchorTable && bestEvictions) {
-      for (const { guest, targetTable } of bestEvictions) {
-        const fromId = state.seats.get(guest.id)?.tableId ?? '';
-        placeInState(state, guest.id, targetTable);
-        reasonByGuest.set(
-          guest.id,
-          `Relocated from ${tableById.get(fromId)?.label ?? fromId} to ${targetTable.label ?? targetTable.id} so the late RSVP family can sit together at ${bestAnchorTable.label ?? bestAnchorTable.id}.`,
-        );
-      }
-      for (const incoming of orderedNew) {
-        placeInState(state, incoming.id, bestAnchorTable);
-        reasonByGuest.set(
-          incoming.id,
-          `Seated together with late RSVP family at ${bestAnchorTable.label ?? bestAnchorTable.id}.`,
-        );
-      }
-
-      const seatsObj: Record<GuestId, SeatAssignment> = {};
-      for (const [gid, assignment] of state.seats.entries()) {
-        seatsObj[gid] = assignment;
-      }
-      const candidatePlan: SeatingPlan = {
-        seats: seatsObj,
-        version: currentPlan.version + 1,
-        seed,
-        atHour,
-      };
-      const evalCheck = evaluatePlan(candidatePlan, allGuests, tables, zones, atHour);
-      if (evalCheck.valid) {
-        return { plan: candidatePlan, reasonByGuest };
-      }
-    }
-  }
-
-  // Strategy A: strict minimal-move direct placement + 1-hop swap fallback
   for (const incoming of orderedNew) {
-    let bestDirect: SeatingTable | null = null;
+    let bestTable: SeatingTable | null = null;
     let bestScore = Number.NEGATIVE_INFINITY;
 
     for (const table of tables) {
       const occupants = state.tableOccupants.get(table.id) ?? new Set<GuestId>();
-      if (!isHardValidPlacement(incoming, table, occupants, warmthMap, keepApartMap)) {
+      if (
+        !isHardValidPlacement(
+          incoming,
+          table,
+          occupants,
+          warmthMap,
+          keepApartMap,
+          policy,
+        )
+      ) {
         continue;
       }
 
@@ -384,15 +308,93 @@ function runMinimalMoveStrategy(
       for (const occId of occupants) {
         const occ = guestById.get(occId);
         if (occ?.familyId === incoming.familyId) {
-          score += 50;
+          score += 55;
+        }
+        if (incoming.keepClose.includes(occId)) {
+          score += 24;
         }
       }
       const thermal = warmthMap.tables[table.id];
       if (wantsWarmth(incoming) && thermal) {
-        score += thermal.warmthScore * 0.6;
+        score += thermal.warmthScore * 0.65;
+      }
+      if (table.accessible && !needsWheelchair(incoming)) {
+        score -= 12;
       }
       score += prng.next() * 0.25;
 
+      if (score > bestScore) {
+        bestScore = score;
+        bestTable = table;
+      }
+    }
+
+    if (!bestTable) {
+      return null; // Direct insertion strictly refuses to move existing guests
+    }
+
+    placeInState(state, incoming.id, bestTable);
+    reasonByGuest.set(
+      incoming.id,
+      `Direct insertion into open seat at ${bestTable.label ?? bestTable.id} (0 existing guests moved).`,
+    );
+  }
+
+  return {
+    plan: stateToPlan(state, currentPlan.version + 1, seed, atHour),
+    reasonByGuest,
+  };
+}
+
+/**
+ * STRATEGY 2 — Minimal Swap (1-hop & bounded 2-hop chain relocations).
+ * Used when open seats are incompatible or full for an arriving guest (e.g.,
+ * accessible/warm tables occupied by flexible guests). Minimizes total
+ * existing guests moved and avoids touching unrelated tables.
+ */
+function runMinimalSwapStrategy(
+  currentPlan: SeatingPlan,
+  newGuests: readonly Guest[],
+  tables: readonly SeatingTable[],
+  warmthMap: WarmthMap,
+  keepApartMap: ReadonlyMap<GuestId, ReadonlySet<GuestId>>,
+  guestById: Map<GuestId, Guest>,
+  removedIds: Set<GuestId>,
+  policy: WarmthPolicy,
+  seed: number,
+  atHour: number,
+): StrategyCandidate | null {
+  const state = clonePlanToState(currentPlan, tables, removedIds);
+  const reasonByGuest = new Map<GuestId, string>();
+  const prng = createPrng(seed + 17);
+  const newGuestIds = new Set(newGuests.map((g) => g.id));
+  const orderedNew = sortArrivingGuests(newGuests, policy);
+
+  for (const incoming of orderedNew) {
+    // Try direct placement if an open compatible seat already exists
+    let bestDirect: SeatingTable | null = null;
+    let bestScore = Number.NEGATIVE_INFINITY;
+    for (const table of tables) {
+      const occupants = state.tableOccupants.get(table.id) ?? new Set<GuestId>();
+      if (
+        !isHardValidPlacement(
+          incoming,
+          table,
+          occupants,
+          warmthMap,
+          keepApartMap,
+          policy,
+        )
+      ) {
+        continue;
+      }
+      let score = 0;
+      for (const occId of occupants) {
+        if (guestById.get(occId)?.familyId === incoming.familyId) score += 50;
+      }
+      const thermal = warmthMap.tables[table.id];
+      if (wantsWarmth(incoming) && thermal) score += thermal.warmthScore * 0.6;
+      score += prng.next() * 0.25;
       if (score > bestScore) {
         bestScore = score;
         bestDirect = table;
@@ -403,13 +405,13 @@ function runMinimalMoveStrategy(
       placeInState(state, incoming.id, bestDirect);
       reasonByGuest.set(
         incoming.id,
-        `Placed directly into an open seat at ${bestDirect.label ?? bestDirect.id} without moving existing guests.`,
+        `Placed directly into open seat at ${bestDirect.label ?? bestDirect.id}.`,
       );
       continue;
     }
 
-    // 1-hop minimal swap: relocate 1 existing guest from a valid table to an open table
-    let bestSwap: {
+    // 1-hop minimal relocation: move 1 existing occupant from a valid table to an open table
+    let best1Hop: {
       evict: Guest;
       targetTable: SeatingTable;
       altTable: SeatingTable;
@@ -418,9 +420,15 @@ function runMinimalMoveStrategy(
 
     for (const targetTable of tables) {
       if (needsWheelchair(incoming) && !targetTable.accessible) continue;
-      if (isElder(incoming) && warmthMap.tables[targetTable.id]?.isInDraught) continue;
+      if (
+        requiresDraughtFreeSeat(incoming, policy) &&
+        warmthMap.tables[targetTable.id]?.isInDraught
+      ) {
+        continue;
+      }
 
-      const occupants = state.tableOccupants.get(targetTable.id) ?? new Set<GuestId>();
+      const occupants =
+        state.tableOccupants.get(targetTable.id) ?? new Set<GuestId>();
       for (const occId of occupants) {
         if (newGuestIds.has(occId)) continue;
         const occ = guestById.get(occId);
@@ -433,6 +441,7 @@ function runMinimalMoveStrategy(
             occupants,
             warmthMap,
             keepApartMap,
+            policy,
             occId,
           )
         ) {
@@ -441,55 +450,424 @@ function runMinimalMoveStrategy(
 
         for (const altTable of tables) {
           if (altTable.id === targetTable.id) continue;
-          const altOccs = state.tableOccupants.get(altTable.id) ?? new Set<GuestId>();
+          const altOccs =
+            state.tableOccupants.get(altTable.id) ?? new Set<GuestId>();
           if (
-            isHardValidPlacement(occ, altTable, altOccs, warmthMap, keepApartMap)
+            isHardValidPlacement(
+              occ,
+              altTable,
+              altOccs,
+              warmthMap,
+              keepApartMap,
+              policy,
+            )
           ) {
-            const cost = moveCostWeight(occ);
-            if (!bestSwap || cost < bestSwap.cost) {
-              bestSwap = { evict: occ, targetTable, altTable, cost };
+            const cost = moveCostWeight(occ, policy);
+            if (!best1Hop || cost < best1Hop.cost) {
+              best1Hop = { evict: occ, targetTable, altTable, cost };
             }
           }
         }
       }
     }
 
-    if (!bestSwap) {
+    if (best1Hop) {
+      placeInState(state, best1Hop.evict.id, best1Hop.altTable);
+      placeInState(state, incoming.id, best1Hop.targetTable);
+      reasonByGuest.set(
+        best1Hop.evict.id,
+        `Minimal 1-hop swap: relocated from ${best1Hop.targetTable.label ?? best1Hop.targetTable.id} to ${best1Hop.altTable.label ?? best1Hop.altTable.id} to open a constraint-valid seat for ${incoming.name}.`,
+      );
+      reasonByGuest.set(
+        incoming.id,
+        `Seated at ${best1Hop.targetTable.label ?? best1Hop.targetTable.id} via 1-guest minimal swap.`,
+      );
+      continue;
+    }
+
+    // Bounded 2-hop chain relocation: incoming -> T1 (evict G1) -> T2 (evict G2) -> T3 (open)
+    let best2Hop: {
+      evict1: Guest;
+      t1: SeatingTable;
+      evict2: Guest;
+      t2: SeatingTable;
+      t3: SeatingTable;
+      cost: number;
+    } | null = null;
+
+    const openTables = tables.filter(
+      (t) => (state.tableOccupants.get(t.id)?.size ?? 0) < t.capacity,
+    );
+
+    for (const t1 of tables) {
+      if (needsWheelchair(incoming) && !t1.accessible) continue;
+      if (
+        requiresDraughtFreeSeat(incoming, policy) &&
+        warmthMap.tables[t1.id]?.isInDraught
+      ) {
+        continue;
+      }
+      const occs1 = state.tableOccupants.get(t1.id) ?? new Set<GuestId>();
+      for (const occ1Id of occs1) {
+        if (newGuestIds.has(occ1Id)) continue;
+        const evict1 = guestById.get(occ1Id);
+        if (!evict1) continue;
+        if (
+          !isHardValidPlacement(
+            incoming,
+            t1,
+            occs1,
+            warmthMap,
+            keepApartMap,
+            policy,
+            occ1Id,
+          )
+        ) {
+          continue;
+        }
+
+        for (const t2 of tables) {
+          if (t2.id === t1.id) continue;
+          const occs2 = state.tableOccupants.get(t2.id) ?? new Set<GuestId>();
+          for (const occ2Id of occs2) {
+            if (newGuestIds.has(occ2Id)) continue;
+            const evict2 = guestById.get(occ2Id);
+            if (!evict2) continue;
+            if (
+              !isHardValidPlacement(
+                evict1,
+                t2,
+                occs2,
+                warmthMap,
+                keepApartMap,
+                policy,
+                occ2Id,
+              )
+            ) {
+              continue;
+            }
+            for (const t3 of openTables) {
+              if (t3.id === t1.id || t3.id === t2.id) continue;
+              const occs3 = state.tableOccupants.get(t3.id) ?? new Set<GuestId>();
+              if (
+                isHardValidPlacement(
+                  evict2,
+                  t3,
+                  occs3,
+                  warmthMap,
+                  keepApartMap,
+                  policy,
+                )
+              ) {
+                const cost =
+                  moveCostWeight(evict1, policy) + moveCostWeight(evict2, policy);
+                if (!best2Hop || cost < best2Hop.cost) {
+                  best2Hop = { evict1, t1, evict2, t2, t3, cost };
+                }
+                break;
+              }
+            }
+          }
+        }
+      }
+      if (best2Hop) break;
+    }
+
+    if (!best2Hop) {
       return null;
     }
 
-    placeInState(state, bestSwap.evict.id, bestSwap.altTable);
-    placeInState(state, incoming.id, bestSwap.targetTable);
+    placeInState(state, best2Hop.evict2.id, best2Hop.t3);
+    placeInState(state, best2Hop.evict1.id, best2Hop.t2);
+    placeInState(state, incoming.id, best2Hop.t1);
     reasonByGuest.set(
-      bestSwap.evict.id,
-      `Relocated from ${bestSwap.targetTable.label ?? bestSwap.targetTable.id} to ${bestSwap.altTable.label ?? bestSwap.altTable.id} to open a constraint-valid seat for ${incoming.name}.`,
+      best2Hop.evict2.id,
+      `Minimal 2-hop chain: moved from ${best2Hop.t2.label ?? best2Hop.t2.id} to ${best2Hop.t3.label ?? best2Hop.t3.id}.`,
+    );
+    reasonByGuest.set(
+      best2Hop.evict1.id,
+      `Minimal 2-hop chain: moved from ${best2Hop.t1.label ?? best2Hop.t1.id} to ${best2Hop.t2.label ?? best2Hop.t2.id} to open a valid seat for ${incoming.name}.`,
     );
     reasonByGuest.set(
       incoming.id,
-      `Seated at ${bestSwap.targetTable.label ?? bestSwap.targetTable.id} after a single minimal guest swap.`,
+      `Seated at ${best2Hop.t1.label ?? best2Hop.t1.id} via bounded 2-hop chain swap.`,
     );
   }
 
-  const seatsObj: Record<GuestId, SeatAssignment> = {};
-  for (const [gid, assignment] of state.seats.entries()) {
-    seatsObj[gid] = assignment;
-  }
-
   return {
-    plan: {
-      seats: seatsObj,
-      version: currentPlan.version + 1,
-      seed,
-      atHour,
-    },
+    plan: stateToPlan(state, currentPlan.version + 1, seed, atHour),
     reasonByGuest,
   };
 }
 
 /**
+ * STRATEGY 3 — Local Reshuffle (family consolidation + neighbourhood refinement).
+ * Selects the best anchor table for the arriving group (or arriving individual's
+ * warmth/family zone), evacuates the smallest compatible subset of existing
+ * occupants to nearby open tables, and refines ONLY the affected local
+ * neighbourhood tables to improve warmth and family cohesion while freezing
+ * the rest of the hall.
+ */
+function runLocalReshuffleStrategy(
+  currentPlan: SeatingPlan,
+  newGuests: readonly Guest[],
+  tables: readonly SeatingTable[],
+  warmthMap: WarmthMap,
+  keepApartMap: ReadonlyMap<GuestId, ReadonlySet<GuestId>>,
+  guestById: Map<GuestId, Guest>,
+  tableById: Map<string, SeatingTable>,
+  removedIds: Set<GuestId>,
+  policy: WarmthPolicy,
+  seed: number,
+  atHour: number,
+): StrategyCandidate | null {
+  if (newGuests.length === 0) return null;
+  const state = clonePlanToState(currentPlan, tables, removedIds);
+  const reasonByGuest = new Map<GuestId, string>();
+  const prng = createPrng(seed + 101);
+  const newGuestIds = new Set(newGuests.map((g) => g.id));
+  const orderedNew = sortArrivingGuests(newGuests, policy);
+
+  const groupNeedsAccessible = orderedNew.some(needsWheelchair);
+  const groupNeedsDraughtFree = orderedNew.some((g) =>
+    requiresDraughtFreeSeat(g, policy),
+  );
+  const groupWantsWarmth = orderedNew.some(wantsWarmth);
+
+  // Check if any arriving guests conflict with each other
+  let internalConflict = false;
+  for (let i = 0; i < orderedNew.length; i += 1) {
+    const a = orderedNew[i];
+    if (!a) continue;
+    for (let j = i + 1; j < orderedNew.length; j += 1) {
+      const b = orderedNew[j];
+      if (b && keepApartMap.get(a.id)?.has(b.id)) {
+        internalConflict = true;
+      }
+    }
+  }
+  if (internalConflict) return null;
+
+  let bestAnchorTable: SeatingTable | null = null;
+  let bestEvictions: { guest: Guest; targetTable: SeatingTable }[] | null = null;
+  let bestObjective = Number.POSITIVE_INFINITY;
+
+  for (const table of tables) {
+    if (table.capacity < orderedNew.length) continue;
+    if (groupNeedsAccessible && !table.accessible) continue;
+    if (groupNeedsDraughtFree && warmthMap.tables[table.id]?.isInDraught) continue;
+
+    const occupants = state.tableOccupants.get(table.id) ?? new Set<GuestId>();
+    const neededVacancies = Math.max(
+      0,
+      occupants.size + orderedNew.length - table.capacity,
+    );
+
+    const forcedEvictIds = new Set<GuestId>();
+    for (const occId of occupants) {
+      for (const incoming of orderedNew) {
+        if (keepApartMap.get(incoming.id)?.has(occId)) {
+          forcedEvictIds.add(occId);
+        }
+      }
+    }
+
+    const candidateEvicts: Guest[] = [];
+    for (const occId of occupants) {
+      const occ = guestById.get(occId);
+      if (!occ || newGuestIds.has(occId)) continue;
+      candidateEvicts.push(occ);
+    }
+
+    candidateEvicts.sort((a, b) => {
+      const aForced = forcedEvictIds.has(a.id) ? -1000 : 0;
+      const bForced = forcedEvictIds.has(b.id) ? -1000 : 0;
+      return (
+        aForced +
+        moveCostWeight(a, policy) -
+        (bForced + moveCostWeight(b, policy))
+      );
+    });
+
+    const totalToEvict = Math.max(neededVacancies, forcedEvictIds.size);
+    if (totalToEvict > candidateEvicts.length) continue;
+
+    // Simulate relocating evicted occupants to nearest/warmest compatible tables
+    const plannedEvictions: { guest: Guest; targetTable: SeatingTable }[] = [];
+    const tempCounts = new Map<string, number>(
+      tables.map((t) => [t.id, state.tableOccupants.get(t.id)?.size ?? 0]),
+    );
+
+    let possible = true;
+    let cost = 0;
+
+    for (const evictGuest of candidateEvicts) {
+      if (
+        plannedEvictions.length >= totalToEvict &&
+        !forcedEvictIds.has(evictGuest.id)
+      ) {
+        break;
+      }
+
+      let dest: SeatingTable | null = null;
+      let destScore = Number.NEGATIVE_INFINITY;
+
+      for (const altTable of tables) {
+        if (altTable.id === table.id) continue;
+        const altCount = tempCounts.get(altTable.id) ?? 0;
+        if (altCount >= altTable.capacity) continue;
+        const altOccs =
+          state.tableOccupants.get(altTable.id) ?? new Set<GuestId>();
+        if (
+          !isHardValidPlacement(
+            evictGuest,
+            altTable,
+            altOccs,
+            warmthMap,
+            keepApartMap,
+            policy,
+          )
+        ) {
+          continue;
+        }
+        const thermal = warmthMap.tables[altTable.id];
+        const dist = Math.hypot(altTable.x - table.x, altTable.y - table.y);
+        const s =
+          (wantsWarmth(evictGuest) ? (thermal?.warmthScore ?? 0) * 0.8 : 10) -
+          dist * 0.02 +
+          prng.next();
+        if (s > destScore) {
+          destScore = s;
+          dest = altTable;
+        }
+      }
+
+      if (!dest) {
+        if (forcedEvictIds.has(evictGuest.id)) {
+          possible = false;
+          break;
+        }
+        continue;
+      }
+
+      plannedEvictions.push({ guest: evictGuest, targetTable: dest });
+      tempCounts.set(dest.id, (tempCounts.get(dest.id) ?? 0) + 1);
+      cost += moveCostWeight(evictGuest, policy);
+    }
+
+    if (possible && plannedEvictions.length >= totalToEvict) {
+      const thermalBonus = groupWantsWarmth
+        ? -(warmthMap.tables[table.id]?.warmthScore ?? 0) * 0.45
+        : -(warmthMap.tables[table.id]?.warmthScore ?? 0) * 0.1;
+      const obj = cost + thermalBonus;
+      if (obj < bestObjective) {
+        bestObjective = obj;
+        bestAnchorTable = table;
+        bestEvictions = plannedEvictions;
+      }
+    }
+  }
+
+  if (!bestAnchorTable || !bestEvictions) {
+    return null;
+  }
+
+  const affectedTableIds = new Set<string>([bestAnchorTable.id]);
+  for (const { guest, targetTable } of bestEvictions) {
+    const fromId = state.seats.get(guest.id)?.tableId ?? '';
+    affectedTableIds.add(targetTable.id);
+    placeInState(state, guest.id, targetTable);
+    reasonByGuest.set(
+      guest.id,
+      `Local reshuffle: relocated from ${tableById.get(fromId)?.label ?? fromId} to ${targetTable.label ?? targetTable.id} so arriving guests can sit together at ${bestAnchorTable.label ?? bestAnchorTable.id}.`,
+    );
+  }
+  for (const incoming of orderedNew) {
+    placeInState(state, incoming.id, bestAnchorTable);
+    reasonByGuest.set(
+      incoming.id,
+      `Local reshuffle: consolidated with arriving group at ${bestAnchorTable.label ?? bestAnchorTable.id}.`,
+    );
+  }
+
+  // Bounded local refinement ONLY among the affected neighbourhood tables
+  const localTables = [...affectedTableIds]
+    .map((tid) => tableById.get(tid))
+    .filter((t): t is SeatingTable => Boolean(t));
+  if (localTables.length >= 2) {
+    for (let iter = 0; iter < 60; iter += 1) {
+      const tA = localTables[prng.nextInt(localTables.length)];
+      const tB = localTables[prng.nextInt(localTables.length)];
+      if (!tA || !tB || tA.id === tB.id) continue;
+      const occsA = state.tableOccupants.get(tA.id);
+      const occsB = state.tableOccupants.get(tB.id);
+      if (!occsA || !occsB || occsA.size === 0 || occsB.size === 0) continue;
+
+      const listA = [...occsA].filter((id) => !newGuestIds.has(id));
+      const listB = [...occsB].filter((id) => !newGuestIds.has(id));
+      if (listA.length === 0 || listB.length === 0) continue;
+
+      const gAId = listA[prng.nextInt(listA.length)];
+      const gBId = listB[prng.nextInt(listB.length)];
+      if (!gAId || !gBId) continue;
+      const gA = guestById.get(gAId);
+      const gB = guestById.get(gBId);
+      if (!gA || !gB) continue;
+
+      if (
+        !isHardValidPlacement(gA, tB, occsB, warmthMap, keepApartMap, policy, gB.id) ||
+        !isHardValidPlacement(gB, tA, occsA, warmthMap, keepApartMap, policy, gA.id)
+      ) {
+        continue;
+      }
+
+      const wA = warmthMap.tables[tA.id]?.warmthScore ?? 0;
+      const wB = warmthMap.tables[tB.id]?.warmthScore ?? 0;
+      const beforeLocal =
+        (wantsWarmth(gA) ? wA : 0) + (wantsWarmth(gB) ? wB : 0);
+      const afterLocal =
+        (wantsWarmth(gA) ? wB : 0) + (wantsWarmth(gB) ? wA : 0);
+
+      if (afterLocal > beforeLocal + 5) {
+        const seatA = state.seats.get(gA.id);
+        const seatB = state.seats.get(gB.id);
+        if (seatA && seatB) {
+          occsA.delete(gA.id);
+          occsB.delete(gB.id);
+          occsA.add(gB.id);
+          occsB.add(gA.id);
+          state.seats.set(gA.id, { tableId: tB.id, seat: seatB.seat });
+          state.seats.set(gB.id, { tableId: tA.id, seat: seatA.seat });
+        }
+      }
+    }
+  }
+
+  return {
+    plan: stateToPlan(state, currentPlan.version + 1, seed + 101, atHour),
+    reasonByGuest,
+  };
+}
+
+const STRATEGY_ORDER: Record<RepairStrategyKind, number> = {
+  direct_insertion: 0,
+  minimal_swap: 1,
+  local_reshuffle: 2,
+  bounded_rebalance: 3,
+};
+
+/**
  * Repairs an existing seating plan when late-RSVP guests arrive while moving
- * as few already-seated guests as possible, returning up to 3 ranked options
- * with plain-language move diffs.
+ * as few already-seated guests as possible.
+ *
+ * Executes three genuinely distinct strategies:
+ * 1. `direct_insertion` (0 existing guests moved)
+ * 2. `minimal_swap` (1-hop & bounded 2-hop minimal relocations)
+ * 3. `local_reshuffle` (family-zone consolidation + affected-neighbourhood refinement)
+ * Plus a clearly labeled `bounded_rebalance` fallback if local strategies cannot
+ * satisfy tight simultaneous constraints.
+ *
+ * Never mutates `currentPlan` or any input object.
  */
 export function repairLateRsvp(
   currentPlan: SeatingPlan,
@@ -499,24 +877,45 @@ export function repairLateRsvp(
   zones: readonly HallZone[],
   seed: number,
   atHour = 20,
+  options?: SolverOptions,
 ): RepairResult {
+  const policy = resolveWarmthPolicy(options?.warmthPolicy);
   const removedIds = new Set<GuestId>(delta.removeGuestIds ?? []);
   const existingFiltered = existingGuests.filter((g) => !removedIds.has(g.id));
   const existingIds = new Set(existingFiltered.map((g) => g.id));
   const newGuests = delta.addGuests.filter((g) => !existingIds.has(g.id));
   const allGuests: Guest[] = [...existingFiltered, ...newGuests];
 
-  const warmthMap = computeWarmthMap(tables, zones, atHour);
-  const feasibility = checkFeasibility(allGuests, tables, zones, atHour, warmthMap);
+  const warmthMap = computeWarmthMap(tables, zones, atHour, policy);
+  const graph = buildConflictGraph(allGuests, policy);
+  const feasibility = checkFeasibility(
+    allGuests,
+    tables,
+    zones,
+    atHour,
+    warmthMap,
+    policy,
+    graph,
+  );
 
   if (!feasibility.feasible) {
-    return {
+    const failedResult: RepairResult = {
       feasible: false,
+      status: feasibility.status,
+      originalVersion: currentPlan.version,
       feasibility,
       bestOption: null,
       options: [],
       seed,
+      explanation: {
+        subject: `Late RSVP repair (base v${currentPlan.version})`,
+        summary: `Repair blocked (${feasibility.status}); original plan v${currentPlan.version} preserved unchanged.`,
+        evidence: [...feasibility.diagnostics],
+        assumptions: [],
+        unavailable: [],
+      },
     };
+    return failedResult;
   }
 
   const baseEval = evaluatePlan(
@@ -525,8 +924,8 @@ export function repairLateRsvp(
     tables,
     zones,
     atHour,
+    options,
   );
-  const keepApartMap = buildSymmetricKeepApartMap(allGuests);
   const guestById = new Map(allGuests.map((g) => [g.id, g]));
   const tableById = new Map(tables.map((t) => [t.id, t]));
   const newGuestIds = new Set(newGuests.map((g) => g.id));
@@ -536,24 +935,32 @@ export function repairLateRsvp(
 
   const registerOption = (
     optionId: string,
+    strategy: RepairStrategyKind,
     label: string,
-    candidate: { plan: SeatingPlan; reasonByGuest: Map<GuestId, string> } | null,
+    candidate: StrategyCandidate | null,
   ) => {
     if (!candidate) return;
     const fp = planFingerprint(candidate.plan);
     if (seenFingerprints.has(fp)) return;
 
+    // Independent validation of every candidate plan
     const evaluation = evaluatePlan(
       candidate.plan,
       allGuests,
       tables,
       zones,
       atHour,
+      options,
     );
     if (!evaluation.valid) return;
 
     seenFingerprints.add(fp);
-    const { moves, existingMovedCount } = buildMoveRecords(
+    const {
+      moves,
+      newGuestAssignments,
+      existingGuestsMoved,
+      existingMovedCount,
+    } = buildMoveRecords(
       currentPlan,
       candidate.plan,
       allGuests,
@@ -563,88 +970,111 @@ export function repairLateRsvp(
     );
 
     const scoreDelta = evaluation.score - baseEval.score;
+    const warmthImpact =
+      evaluation.subscores.warmth - baseEval.subscores.warmth;
     const rulesRestored = Math.max(
       0,
       baseEval.hardViolationCount - evaluation.hardViolationCount,
     );
+    const optimalityGuarantee: OptimalityGuarantee =
+      existingMovedCount === 0
+        ? 'proven_zero_move_minimum'
+        : 'bounded_search_best';
+
+    const explanation: StructuredExplanation = {
+      subject: `${label} (${strategy})`,
+      summary: `${label}: seated ${newGuestAssignments.length} arriving guest(s) by moving ${existingMovedCount} existing guest(s); score ${scoreDelta >= 0 ? `+${scoreDelta}` : scoreDelta}, warmth impact ${warmthImpact >= 0 ? `+${warmthImpact}` : warmthImpact}.`,
+      evidence: [
+        `Strategy: ${strategy}.`,
+        `Existing guests moved: ${existingMovedCount} (${optimalityGuarantee === 'proven_zero_move_minimum' ? 'proven 0-move minimum' : 'best found within bounded search'}).`,
+        `Hard violations after repair: ${evaluation.hardViolationCount}.`,
+        ...moves.slice(0, 6).map((m) => m.reason),
+      ],
+      assumptions: [evaluation.warmthMap.modelDisclaimer],
+      unavailable: [],
+    };
 
     rawOptions.push({
       optionId,
+      strategy,
       label,
       summary: `${existingMovedCount} existing guest${existingMovedCount === 1 ? '' : 's'} moved · 0 rules broken · Score ${scoreDelta >= 0 ? `+${scoreDelta}` : scoreDelta}`,
       plan: candidate.plan,
+      originalVersion: currentPlan.version,
+      newVersion: candidate.plan.version,
       evaluation,
       movedGuests: moves,
+      newGuestAssignments,
+      existingGuestsMoved,
       existingMovedCount,
       scoreDelta,
+      warmthImpact,
       rulesRestored,
+      optimalityGuarantee,
+      explanation,
     });
   };
 
-  // Option A: Strict minimal-move placement + 1-hop swaps
+  // Strategy 1: Direct insertion (0 existing moves)
   registerOption(
-    'minimal-moves',
-    'Minimal disruption',
-    runMinimalMoveStrategy(
+    'direct-insertion',
+    'direct_insertion',
+    'Direct open-seat insertion',
+    runDirectInsertionStrategy(
       currentPlan,
       newGuests,
-      allGuests,
       tables,
-      zones,
       warmthMap,
-      keepApartMap,
+      graph.keepApart,
       guestById,
-      tableById,
       removedIds,
-      false,
+      policy,
       seed,
       atHour,
     ),
   );
 
-  // Option B: Seat incoming late-RSVP family together with minimal table evacuation
+  // Strategy 2: Minimal swap (1-hop & bounded 2-hop chain)
   registerOption(
-    'keep-family-together',
-    'Seat late family together',
-    runMinimalMoveStrategy(
+    'minimal-swap',
+    'minimal_swap',
+    'Minimal swap',
+    runMinimalSwapStrategy(
       currentPlan,
       newGuests,
-      allGuests,
       tables,
-      zones,
       warmthMap,
-      keepApartMap,
+      graph.keepApart,
       guestById,
-      tableById,
       removedIds,
-      true,
-      seed + 101,
+      policy,
+      seed,
       atHour,
     ),
   );
 
-  // Option C: Alternative deterministic seed / fallback full solve if tight plan needed multi-hop rescue
-  if (rawOptions.length < 3) {
-    const altMinimal = runMinimalMoveStrategy(
+  // Strategy 3: Local reshuffle (consolidate arriving group + refine affected tables only)
+  registerOption(
+    'local-reshuffle',
+    'local_reshuffle',
+    'Local family-zone reshuffle',
+    runLocalReshuffleStrategy(
       currentPlan,
       newGuests,
-      allGuests,
       tables,
-      zones,
       warmthMap,
-      keepApartMap,
+      graph.keepApart,
       guestById,
       tableById,
       removedIds,
-      false,
-      seed + 307,
+      policy,
+      seed,
       atHour,
-    );
-    registerOption('minimal-moves-alt', 'Alternate minimal swap', altMinimal);
-  }
+    ),
+  );
 
+  // Bounded rebalance fallback ONLY when all three local strategies fail (e.g. tight plan or infeasible base)
   if (rawOptions.length === 0) {
-    // Full solve fallback only when local 1-hop swaps could not satisfy tight simultaneous constraints
     const fallback = solveSeating(
       allGuests,
       tables,
@@ -652,40 +1082,67 @@ export function repairLateRsvp(
       seed,
       atHour,
       currentPlan.version + 1,
+      options,
     );
     if (fallback.feasible && fallback.plan) {
-      registerOption('full-rebalance', 'Full hall rebalance', {
+      registerOption('bounded-rebalance', 'bounded_rebalance', 'Bounded hall rebalance', {
         plan: fallback.plan,
         reasonByGuest: new Map(),
       });
     }
   }
 
-  // Rank: fewest existing guests moved first, then highest score
+  // Deterministic ranking: fewest existing moved -> highest score -> highest warmth impact -> strategy order -> optionId
   rawOptions.sort((a, b) => {
     if (a.existingMovedCount !== b.existingMovedCount) {
       return a.existingMovedCount - b.existingMovedCount;
     }
-    return b.evaluation.score - a.evaluation.score;
+    if (a.evaluation.score !== b.evaluation.score) {
+      return b.evaluation.score - a.evaluation.score;
+    }
+    if (a.warmthImpact !== b.warmthImpact) {
+      return b.warmthImpact - a.warmthImpact;
+    }
+    if (STRATEGY_ORDER[a.strategy] !== STRATEGY_ORDER[b.strategy]) {
+      return STRATEGY_ORDER[a.strategy] - STRATEGY_ORDER[b.strategy];
+    }
+    return a.optionId.localeCompare(b.optionId);
   });
 
   const topOptions = rawOptions.slice(0, 3);
+  const status: FeasibilityStatus =
+    topOptions.length > 0 ? feasibility.status : 'search_budget_exhausted';
 
-  return {
+  const result: RepairResult = {
     feasible: topOptions.length > 0,
+    status,
+    originalVersion: currentPlan.version,
     feasibility:
       topOptions.length > 0
         ? feasibility
         : {
             ...feasibility,
             feasible: false,
+            status,
             diagnostics: [
               ...feasibility.diagnostics,
-              'Unable to repair the seating plan without violating a hard constraint.',
+              'Bounded repair strategies could not produce a valid seating plan; original plan preserved unchanged.',
             ],
           },
     bestOption: topOptions[0] ?? null,
     options: topOptions,
     seed,
+    explanation: {
+      subject: '',
+      summary: '',
+      evidence: [],
+      assumptions: [],
+      unavailable: [],
+    },
+  };
+
+  return {
+    ...result,
+    explanation: explainRepairResult(result),
   };
 }

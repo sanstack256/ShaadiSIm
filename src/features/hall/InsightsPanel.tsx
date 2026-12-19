@@ -6,7 +6,12 @@ import type {
   SeatingPlan,
   SeatingTable,
 } from '../../domain/types';
-import { isElder, needsWheelchair } from '../../../shared/solver';
+import {
+  explainGuestPlacement,
+  explainTableSuitability,
+  isElder,
+  needsWheelchair,
+} from '../../../shared/solver';
 import type { FamilyMeta } from '../../fixtures/demoWedding';
 import { CharacterFigure, MeeraCoach, type MeeraCoachAction } from '../../characters';
 import {
@@ -90,15 +95,15 @@ export function InsightsPanel({
     ? tables.find((t) => t.id === selectedGuestSeat.tableId) ?? null
     : null;
   const inspectedTable = selectedTable ?? selectedGuestTable;
-  const inspectedThermal = inspectedTable
-    ? evaluation.warmthMap.tables[inspectedTable.id]
-    : undefined;
   const inspectedTableOccupants = inspectedTable
     ? guests.filter((g) => plan.seats[g.id]?.tableId === inspectedTable.id)
     : [];
-  const inspectedTableViolations = inspectedTable
-    ? evaluation.violations.filter((v) => v.tableId === inspectedTable.id)
-    : [];
+  const guestExplanation = selectedGuest
+    ? explainGuestPlacement(selectedGuest.id, plan, evaluation, guests, tables)
+    : null;
+  const tableExplanation = inspectedTable
+    ? explainTableSuitability(inspectedTable.id, plan, evaluation, guests, tables)
+    : null;
 
   return (
     <div className="insights-panel">
@@ -255,10 +260,20 @@ export function InsightsPanel({
               tone="warm"
             />
           </div>
+
+          <p
+            style={{
+              fontSize: 'var(--t-micro)',
+              color: 'var(--text-secondary)',
+              width: '100%',
+            }}
+          >
+            {evaluation.fairnessDetail.interpretation}
+          </p>
         </div>
       )}
 
-      {/* C. Why? tab (evidence-backed explanations strictly from evaluation + model) */}
+      {/* C. Why? tab (evidence-backed explanations strictly from shared/solver/explain.ts) */}
       {activeTab === 'why' && (
         <div
           role="tabpanel"
@@ -266,7 +281,7 @@ export function InsightsPanel({
           aria-labelledby="insights-tab-why"
           style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}
         >
-          {selectedGuest && (
+          {selectedGuest && guestExplanation && (
             <div className="insights-why-box">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                 <strong>{selectedGuest.name}</strong>
@@ -280,33 +295,25 @@ export function InsightsPanel({
                 </Button>
               </div>
               <p style={{ fontSize: 'var(--t-micro)', color: 'var(--text-secondary)' }}>
-                {evaluation.guestExplanations[selectedGuest.id] ??
-                  'Explanation unavailable for this guest.'}
+                {guestExplanation.summary}
               </p>
               <ul className="insights-why-list">
                 <li>
                   Family: {families[selectedGuest.familyId]?.name ?? selectedGuest.familyId}
                 </li>
-                <li>
-                  Needs:{' '}
-                  {selectedGuest.needs.length > 0
-                    ? selectedGuest.needs.join(', ')
-                    : 'No special seating needs'}
-                </li>
-                {selectedGuest.keepApart.length > 0 && (
-                  <li>
-                    Keep-apart rule: must not share a table with{' '}
-                    {selectedGuest.keepApart
-                      .map((id) => guests.find((g) => g.id === id)?.name ?? id)
-                      .join(', ')}
-                    .
+                {guestExplanation.evidence.map((item) => (
+                  <li key={item}>{item}</li>
+                ))}
+                {guestExplanation.unavailable.map((item) => (
+                  <li key={item} style={{ color: 'var(--text-secondary)' }}>
+                    Unavailable: {item}
                   </li>
-                )}
+                ))}
               </ul>
             </div>
           )}
 
-          {inspectedTable ? (
+          {inspectedTable && tableExplanation ? (
             <div className="insights-why-box">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                 <strong>{inspectedTable.label ?? inspectedTable.id}</strong>
@@ -315,33 +322,23 @@ export function InsightsPanel({
                 </span>
               </div>
               <ul className="insights-why-list">
-                <li>
-                  Thermal model (hour {evaluation.warmthMap.atHour}:00):{' '}
-                  {inspectedThermal
-                    ? `warmth index ${inspectedThermal.warmthScore}/100, draught index ${inspectedThermal.draughtScore}/100 (${
-                        inspectedThermal.isInDraught
-                          ? 'in draught zone — unsuitable for elders'
-                          : inspectedThermal.isWarm
-                            ? 'warm zone'
-                            : 'sheltered zone'
-                      }). Physical °C temperature is not modelled.`
-                    : 'Thermal data unavailable.'}
-                </li>
-                <li>
-                  Accessibility:{' '}
-                  {inspectedTable.accessible
-                    ? 'Tagged accessible along the central aisle.'
-                    : 'Standard table (unsuitable for wheelchair users).'}
-                </li>
-                {inspectedTableViolations.length > 0 ? (
-                  inspectedTableViolations.map((v, idx) => (
-                    <li key={`${v.code}-${idx}`} style={{ color: 'var(--coral-700)', fontWeight: 600 }}>
-                      Violation: {v.message}
-                    </li>
-                  ))
-                ) : (
-                  <li>No active hard constraint violations at this table.</li>
-                )}
+                {tableExplanation.evidence.map((line) => (
+                  <li
+                    key={line}
+                    style={
+                      line.startsWith('Violation')
+                        ? { color: 'var(--coral-700)', fontWeight: 600 }
+                        : undefined
+                    }
+                  >
+                    {line}
+                  </li>
+                ))}
+                {tableExplanation.unavailable.map((line) => (
+                  <li key={line} style={{ color: 'var(--text-secondary)' }}>
+                    Note: {line}
+                  </li>
+                ))}
               </ul>
 
               {inspectedTableOccupants.length > 0 && (

@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { Guest, GuestNeed, HallZone, SeatingTable } from '../../shared/domain/types';
 import {
+  buildConflictGraph,
+  checkFeasibility,
+  computeWarmthMap,
   evaluatePlan,
   repairLateRsvp,
+  solveMultiSeed,
   solveSeating,
+  validateSolverInputs,
 } from '../../shared/solver';
 
 function buildBenchmarkHall(tableCount: number): {
@@ -190,4 +195,98 @@ describe('Solver measurable benchmarks (50, 160, 400 guests)', () => {
       expect(evalMs).toBeLessThan(250);
     });
   }
+
+  it('profiles every Stage 3 intelligence stage on 400-guest capacity (396 + 4 late = 400 guests) with p50, p95, max and multi-seed ranking', () => {
+    const { tables, zones } = buildBenchmarkHall(40);
+    const guests = buildRepresentativeGuests(396);
+    const lateGuests: Guest[] = Array.from({ length: 4 }, (_, idx) => ({
+      id: `late-400-${idx + 1}`,
+      name: `Late Guest ${idx + 1}`,
+      familyId: 'fam-late-400',
+      needs: idx === 0 ? ['elder', 'warm'] : idx === 1 ? ['wheelchair'] : [],
+      rsvp: 'late',
+      keepApart: idx === 0 ? ['g-15'] : [],
+      keepClose: idx === 1 ? ['late-400-1'] : [],
+    }));
+
+    const measure = (runs: number, fn: (i: number) => void) => {
+      const times: number[] = [];
+      for (let i = 0; i < runs; i += 1) {
+        const t0 = performance.now();
+        fn(i);
+        times.push(performance.now() - t0);
+      }
+      times.sort((a, b) => a - b);
+      const p50 = times[Math.floor(times.length * 0.5)] ?? 0;
+      const p95 = times[Math.min(times.length - 1, Math.floor(times.length * 0.95))] ?? 0;
+      const max = times[times.length - 1] ?? 0;
+      return { p50, p95, max };
+    };
+
+    const valStats = measure(7, () => {
+      validateSolverInputs(guests, tables, zones, 20);
+    });
+    const envStats = measure(7, () => {
+      computeWarmthMap(tables, zones, 20);
+    });
+    const graphStats = measure(7, () => {
+      buildConflictGraph(guests);
+    });
+    const feasStats = measure(7, () => {
+      checkFeasibility(guests, tables, zones, 20);
+    });
+
+    let lastSolve = solveSeating(guests, tables, zones, 200, 20);
+    const solveStats = measure(7, (i) => {
+      lastSolve = solveSeating(guests, tables, zones, 200 + i, 20);
+      expect(lastSolve.feasible).toBe(true);
+    });
+    expect(lastSolve.plan).not.toBeNull();
+    if (!lastSolve.plan) return;
+    const basePlan = lastSolve.plan;
+
+    const evalStats = measure(7, () => {
+      const e = evaluatePlan(basePlan, guests, tables, zones, 20);
+      expect(e.valid).toBe(true);
+    });
+
+    let lastRepair = repairLateRsvp(basePlan, { addGuests: lateGuests }, guests, tables, zones, 200, 20);
+    const repairStats = measure(5, (i) => {
+      lastRepair = repairLateRsvp(basePlan, { addGuests: lateGuests }, guests, tables, zones, 200 + i, 20);
+      expect(lastRepair.feasible).toBe(true);
+    });
+
+    const multiStart = performance.now();
+    const multi = solveMultiSeed(guests, tables, zones, [101, 202, 303, 404, 505], 20);
+    const multiMs = performance.now() - multiStart;
+    expect(multi.feasible).toBe(true);
+    expect(multi.candidates).toHaveLength(5);
+
+    const nodeProcess = (
+      globalThis as {
+        process?: { memoryUsage?: () => { heapUsed: number } };
+      }
+    ).process;
+    const heapMb = nodeProcess?.memoryUsage
+      ? (nodeProcess.memoryUsage().heapUsed / (1024 * 1024)).toFixed(1)
+      : 'n/a';
+
+    console.info(
+      [
+        '[STAGE 3 FULL-PIPELINE 400-GUEST BENCHMARK]',
+        `validate: p50=${valStats.p50.toFixed(2)}ms p95=${valStats.p95.toFixed(2)}ms max=${valStats.max.toFixed(2)}ms`,
+        `warmth: p50=${envStats.p50.toFixed(2)}ms p95=${envStats.p95.toFixed(2)}ms max=${envStats.max.toFixed(2)}ms`,
+        `graph: p50=${graphStats.p50.toFixed(2)}ms p95=${graphStats.p95.toFixed(2)}ms max=${graphStats.max.toFixed(2)}ms`,
+        `feasibility: p50=${feasStats.p50.toFixed(2)}ms p95=${feasStats.p95.toFixed(2)}ms max=${feasStats.max.toFixed(2)}ms`,
+        `solve(396): p50=${solveStats.p50.toFixed(2)}ms p95=${solveStats.p95.toFixed(2)}ms max=${solveStats.max.toFixed(2)}ms iters=${lastSolve.searchStats.iterationsEvaluated} accepted=${lastSolve.searchStats.movesAccepted}`,
+        `evaluate(396): p50=${evalStats.p50.toFixed(2)}ms p95=${evalStats.p95.toFixed(2)}ms max=${evalStats.max.toFixed(2)}ms`,
+        `repair(396+4=400): p50=${repairStats.p50.toFixed(2)}ms p95=${repairStats.p95.toFixed(2)}ms max=${repairStats.max.toFixed(2)}ms moved=${lastRepair.bestOption?.existingMovedCount} options=${lastRepair.options.length} strategies=${lastRepair.options.map((o) => o.strategy).join(',')}`,
+        `multi-seed(5 seeds): total=${multiMs.toFixed(2)}ms bestScore=${multi.bestCandidate?.score} heapUsed=${heapMb}MB`,
+      ].join('\n  '),
+    );
+
+    expect(solveStats.p95).toBeLessThan(3000);
+    expect(repairStats.p95).toBeLessThan(2000);
+    expect(evalStats.p95).toBeLessThan(250);
+  });
 });

@@ -29,4 +29,14 @@ This file records AI tools used during the development of ShaadiSim, per Winter 
   - Implementing the deterministic 40-table / 400-seat synthetic sample wedding fixture (`src/fixtures/demoWedding.ts`, seed `2026`).
   - Building the interactive SVG wedding floor plan (`HallFloorPlan.tsx`, memoised 10-seat `HallTableNode.tsx`, accessible `HallListView.tsx`), Guest Management panel (`GuestPanel.tsx`, drag-and-drop + keyboard `MoveGuestModal.tsx`), Right Insights panel (`InsightsPanel.tsx` with Rules, Score, Why?, and Meera Coach), Warmth Timeline (`WarmthTimeline.tsx`), bounded immutable Undo/Redo history (`hallHistory.ts`), solver integration adapter (`hallLogic.ts`), Hall Settings modal (`HallSettingsModal.tsx`), and full `HallPage.tsx` layout.
   - Writing Stage 2 unit, integration, accessibility, and latency tests (`src/test/hall.test.tsx`).
-- **Verification:** Verified locally with `npm run typecheck`, `npm run lint`, `npm run test` (10 files, 54/54 passing), `npm run build`, and `backend` tests, followed by live verification on `https://shaadisim.amplify.app`.
+- **Verification:** Verified locally with `npm run typecheck`, `npm run lint`, `npm run test` (10 files, 55/55 passing), `npm run build`, and `backend` tests, followed by live verification on `https://shaadisim.amplify.app`.
+
+## 2026-12-19 — Stage 3: Intelligence Engine, Constraint Optimisation & Repair
+
+- **Tool:** Google Antigravity (Gemini)
+- **Used for:**
+  - Strengthening the shared TypeScript domain model (`shared/domain/types.ts`) and adding configurable policies (`shared/solver/policy.ts`), strict boundary input validation (`shared/solver/validate.ts`), data-driven conflict graph & keep-apart clique lower-bound detection (`shared/solver/conflictGraph.ts`), structured feasibility analysis (`shared/solver/feasibility.ts`), and evidence-backed explainability (`shared/solver/explain.ts`).
+  - Upgrading `shared/solver/warmth.ts`, `shared/solver/evaluate.ts`, `shared/solver/solve.ts` (conflict-graph ordering, family-consolidation local search, multi-seed candidate ranking), and `shared/solver/repair.ts` (three genuinely distinct strategies: `direct_insertion`, `minimal_swap`, `local_reshuffle`).
+  - Connecting structured engine explanations into Stage 2 Hall `InsightsPanel.tsx` and `hallLogic.ts`.
+  - Writing 16 adversarial & property-based invariant tests (`src/test/solver-adversarial.test.ts`), full-pipeline 400-guest benchmarks (`src/test/solver-benchmark.test.ts`), and technical documentation (`docs/INTELLIGENCE_ENGINE.md`).
+- **Verification:** Verified locally with `npm run typecheck`, `npm run lint`, `npm run test` (11 files, 72/72 passing), `npm run build`, and `backend` TypeScript + unit tests.

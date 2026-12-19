@@ -81,10 +81,12 @@ export function findNextFreeSeat(
 function characterForViolationCode(code: ConstraintCode | undefined): CharacterId {
   switch (code) {
     case 'ELDER_DRAUGHT':
+    case 'MANDATORY_WARMTH':
       return 'kamla-dadi';
     case 'KEEP_APART':
       return 'balbir-uncle';
     case 'WHEELCHAIR_ACCESS':
+    case 'AISLE_OBSTRUCTION':
       return 'farah';
     default:
       return 'gupta-ji';
@@ -334,13 +336,13 @@ export function summarizeRulesFromEvaluation(
     (v) => v.code === 'UNSEATED_GUEST',
   );
   const elderViolations = evaluation.violations.filter(
-    (v) => v.code === 'ELDER_DRAUGHT',
+    (v) => v.code === 'ELDER_DRAUGHT' || v.code === 'MANDATORY_WARMTH',
   );
   const feudViolations = evaluation.violations.filter(
     (v) => v.code === 'KEEP_APART',
   );
   const wcViolations = evaluation.violations.filter(
-    (v) => v.code === 'WHEELCHAIR_ACCESS',
+    (v) => v.code === 'WHEELCHAIR_ACCESS' || v.code === 'AISLE_OBSTRUCTION',
   );
 
   // 1. Capacity & seat assignment

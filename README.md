@@ -4,10 +4,18 @@
 
 ShaadiSim is an interactive Indian winter wedding seating planner built for Winter Hacks 2026. It helps wedding planners and families seat ~400 guests while respecting heater warmth, draught zones, wheelchair accessibility, keep-apart family constraints, and minimal-move late-RSVP repairs.
 
-## Current Status: Stage 2 Complete — Interactive Wedding Hall Live
+## Current Status: Stage 3 Complete — Intelligence Engine, Optimisation & Repair Verified
 
 This repository now includes:
 
+- **Shared Deterministic Intelligence Engine (`shared/domain/`, `shared/solver/` — see [docs/INTELLIGENCE_ENGINE.md](docs/INTELLIGENCE_ENGINE.md)):** Pure, zero-dependency TypeScript engine used identically by the browser Hall UI and the AWS Lambda workflow functions:
+  - Boundary input validation (`validateSolverInputs`) and configurable `WarmthPolicy` / `ScoringWeights` / `SearchBudget`
+  - Data-driven `ConflictGraph` with keep-apart/keep-close deduplication, contradiction/dangling-reference detection, and keep-apart clique lower-bound proof
+  - Dedicated feasibility analysis (`checkFeasibility`) separating `feasible`, `proven_infeasible`, `structural_conflict`, `incomplete_information`, and `search_budget_exhausted`
+  - Configuration-driven environmental engine (`computeWarmthMap`) with per-zone contributions, data completeness, and interior aisle-obstruction checks
+  - Independent evaluation (`evaluatePlan`) with audited Jain fairness, non-double-counted harmony, hard-violation score ceiling, and structured evidence-backed explainability (`explain.ts`)
+  - Constraint-aware solver (`solveSeating`) with multi-seed candidate generation & deterministic ranking (`generateCandidatePlan`, `rankCandidates`, `solveMultiSeed`)
+  - Three genuinely distinct Late RSVP repair strategies (`direct_insertion`, `minimal_swap`, `local_reshuffle`) + `bounded_rebalance` fallback
 - **Frontend (`src/`):** React 19 + TypeScript (strict) + Vite (`dist/`), centralised design tokens (`src/design-system/`), shared accessible UI components (`src/components/`), character architecture (`src/characters/`), and wired transparent illustrations for Meera, Kamla Dadi, Balbir Uncle, Farah, Gupta ji, and The Late Sharmas (with accessible fallbacks for characters awaiting illustrations: Prakash Uncle and Chintu).
 - **Stage 2 Interactive Wedding Hall (`/hall`, `/hall?demo=1`):**
   - Data-driven `1600×1000` SVG floor plan with Mandap, 40 memoised 10-seat circular tables (400 uniquely identified seats `T1-S1`..`T40-S10`), 6 aisle-adjacent wheelchair-accessible tables, central accessibility aisle, 4 scheduled heaters, entrance door, open side, hover context cards, zoom/fit controls, and an accessible HTML List View alternative.
@@ -15,11 +23,7 @@ This repository now includes:
   - Guest Management panel with search, family dropdown, attribute filter chips (Elders, Wheelchair, Late RSVP, Unseated), collapsible family accordions with `seated/total` counts, HTML5 drag-and-drop placement, and keyboard-accessible Move modal (`M` shortcut).
   - Real-time manual seating validation via `shared/solver/evaluate.ts` (never silently violating hard constraints), Right Insights panel (**Rules**, **Score**, **Why?**, and docked **Meera Coach**), horizontal **Warmth Timeline** (7 PM–11 PM) driving Kamla Dadi's state, bounded immutable **Undo/Redo** (`Ctrl/Cmd+Z`, `Ctrl/Cmd+Shift+Z`), and Hall Settings modal.
   - Auto-seat and Late RSVP Repair buttons in the bottom action dock are clearly marked and disabled pending Stage 3 AWS Step Functions integration.
-- **Shared Deterministic Solver (`shared/`):** Pure, framework-free TypeScript solver (`shared/domain/types.ts`, `shared/solver/{prng,warmth,evaluate,solve,repair,index}.ts`) used identically by local frontend previews and AWS Lambda functions:
-  - Warmth & draught field computation with evening schedule support
-  - Hard-constraint validation (capacity, wheelchair access, keep-apart pairs, elders away from draught)
-  - Soft optimization (family cohesion, elder warmth, keep-close, Jain warm-table fairness)
-  - Minimal-move Late RSVP repair returning up to 3 ranked options and plain-language move diffs
+- **Shared Deterministic Solver (`shared/`):** See above and [docs/INTELLIGENCE_ENGINE.md](docs/INTELLIGENCE_ENGINE.md) for mathematical definitions, constraints, repair strategies, and benchmark methodology.
 - **AWS SAM Backend (`backend/`):** Ready for `ap-south-1` deployment (`backend/template.yaml`, `backend/Makefile`, `backend/samconfig.toml`):
   - **11 AWS Lambda functions** (`nodejs22.x`, `arm64`, `esbuild` minified bundles)
   - **API Gateway HTTP API v2** with 9 routes, strict CORS, route throttling (`POST /sessions` at 5 RPS / 10 burst), and HS256 signed anonymous planner session JWTs (`POST /sessions` → `ApiSessionFunction` + `ApiAuthorizerFunction` backed by SSM Parameter Store `SecureString`)

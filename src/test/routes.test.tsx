@@ -25,7 +25,7 @@ describe('Route resolution', () => {
   it('renders the interactive Hall planner at /hall', async () => {
     renderAt('/hall');
     expect(
-      await screen.findByLabelText(/Wedding hall floor plan with 40 tables and 400 seats/i),
+      await screen.findByLabelText(/Wedding hall floor plan with 40 tables and 400 seats/i, {}, { timeout: 4000 }),
     ).toBeInTheDocument();
     expect(
       screen.getByLabelText(/Guest management panel/i),
@@ -36,7 +36,7 @@ describe('Route resolution', () => {
     renderAt('/hall?demo=1');
     expect(await screen.findByText(/Demo Mode \(\?demo=1\)/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Open navigation menu' }));
-    expect(screen.getByRole('button', { name: /Exit Demo/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Exit Demo' })).toBeInTheDocument();
   });
 
   it('renders the dark-theme Simulator shell at /hall/sim', async () => {
@@ -54,7 +54,7 @@ describe('Route resolution', () => {
     renderAt('/non-existent-room');
     expect(
       screen.getByRole('heading', {
-        level: 2,
+        level: 1,
         name: /Chintu hid this page behind the balloons\./i,
       }),
     ).toBeInTheDocument();

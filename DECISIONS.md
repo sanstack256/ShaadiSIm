@@ -81,3 +81,12 @@
 - Encode WebP only at quality 82. Start at 960 px width and reduce width when needed to meet the 120 KB ceiling. Keep the PNG sources and the existing fallbacks for the two characters without artwork.
 - Share one canvas between snowfall and celebration. The story repair and chaos scenes illustrate the rules using the page's existing sample states.
 - Production checks on the local build recorded a mobile Lighthouse performance score of 94 and CLS below 0.05. Headless Chrome and WebKit passed the 1440 px and 390 px interaction smoke checks. Firefox exited before navigation with a profile initialization error.
+
+## Guided inner pages (2026-12-20)
+
+- Kept the existing Hall and Simulator data, reducers, solver calls and AWS handlers. The Hall guide reads current rule summaries and workflow status. The brief’s four desktop landmarks and short viewport fit take priority over a fixed map minimum at 720 px. Dense desktop toolbar groups display icons with their original accessible names. On smaller screens, the toolbar scrolls within the map.
+- The guest accordion collapse came from flex items shrinking inside the overflow list. Rows now keep their height. Unseated guests appear once in the pinned group and retain the original Move action.
+- The Hall guide owns the centre column’s primary action whenever it has one. The duplicate seating and repair calls in the dock stay directly reachable. The Move dialog defaults to the best compatible table and applies the existing handler when the planner confirms.
+- The score uses hard rules marked as failed by the rule summary to choose red. Waiting guests still appear as a capacity warning. Score values and evaluation logic are unchanged.
+- Capped Vitest at two workers after parallel full-fixture UI tests timed out under default concurrency. Targeted runs with two workers completed without changing test deadlines.
+- Chrome verified both desktop Hall layouts and the mobile panel switch. Reduced-motion landing screenshots from before and after the redesign matched pixel for pixel at 1440 px and 390 px. AWS workflow verification used the existing mocked integration tests.

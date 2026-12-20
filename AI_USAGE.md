@@ -85,3 +85,7 @@ This file records AI tools used during the development of ShaadiSim, per Winter 
 
 - **OpenAI Codex** rebuilt the five interactive story beats and their landing-only motion, optimized the existing portraits with Sharp, added Lenis scrolling, and updated the route and accessibility checks. Existing character illustrations were reused.
 - **OpenAI Codex** adjusted cursor contrast and resized Meera’s closing illustration after a visual review.
+
+## Guided inner pages (2026-12-20)
+
+- **OpenAI Codex** redesigned the Hall, Demo, Simulator, inner-page dialogs, and fallback states. It added scoped styling, revised the UI tests for the new controls, and checked screenshots and interactions in Chrome.

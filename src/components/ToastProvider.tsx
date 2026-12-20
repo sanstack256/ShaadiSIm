@@ -63,7 +63,7 @@ export function ToastProvider({ children }: { readonly children: ReactNode }) {
 
       setToasts((prev) => [...prev.slice(-(MAX_VISIBLE_TOASTS - 1)), record]);
 
-      const durationMs = input.durationMs ?? 3500;
+      const durationMs = input.durationMs ?? (document.querySelector('[data-surface="app"]') ? 4000 : 3500);
       if (durationMs > 0) {
         const timer = window.setTimeout(() => {
           dismiss(id);

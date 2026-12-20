@@ -16,10 +16,11 @@ export function AppRoutes() {
   return (
     <Suspense
       fallback={
-        <main className="container">
+        <main className="app-loading" data-surface="app">
           <LoadingState
             title="Gupta ji is counting plates..."
             message="Loading the next ShaadiSim room."
+            compact
           />
         </main>
       }

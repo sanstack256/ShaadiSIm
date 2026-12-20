@@ -1,5 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
-import { RefreshCw } from 'lucide-react';
+import { AlertCircle, RefreshCw } from 'lucide-react';
 import type { CharacterId } from '../domain/types';
 import { CharacterFigure } from '../characters';
 import { Button } from './Button';
@@ -11,20 +11,23 @@ export interface LoadingStateProps {
   readonly title?: string;
   readonly message?: string;
   readonly progress?: number;
+  readonly compact?: boolean;
 }
 
 export function LoadingState({
   title = 'Gupta ji is counting plates...',
   message = 'Preparing the wedding hall workspace.',
   progress,
+  compact = false,
 }: LoadingStateProps) {
   return (
     <section
-      className="state-feedback"
+      className={compact ? "state-feedback state-feedback--compact" : "state-feedback"}
       role="status"
       aria-live="polite"
       aria-busy="true"
     >
+      {compact ? <span className="state-feedback__spinner" aria-hidden="true" /> : <>
       <CharacterFigure
         characterId="gupta-ji"
         expression="neutral"
@@ -32,8 +35,9 @@ export function LoadingState({
         alt="Gupta ji preparing the wedding hall"
       />
       <StatusChip variant="info" label="Loading workspace" />
+      </>}
       <h2 className="state-feedback__title">{title}</h2>
-      <p className="state-feedback__message">{message}</p>
+      <p className={compact ? "sr-only" : "state-feedback__message"}>{message}</p>
       {progress !== undefined && (
         <ProgressBar
           value={progress}
@@ -63,7 +67,8 @@ export function ErrorState({
   secondaryAction,
 }: ErrorStateProps) {
   return (
-    <section className="state-feedback" role="alert">
+    <section className="state-feedback state-feedback--error" role="alert">
+      <AlertCircle size={24} className="state-feedback__error-icon" aria-hidden="true" />
       <CharacterFigure
         characterId={characterId}
         expression="worried"

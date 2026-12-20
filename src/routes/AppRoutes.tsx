@@ -20,7 +20,6 @@ export function AppRoutes() {
           <LoadingState
             title="Gupta ji is counting plates..."
             message="Loading the next ShaadiSim room."
-            compact
           />
         </main>
       }

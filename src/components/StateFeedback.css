@@ -39,6 +39,15 @@
 [data-surface="app"] .state-feedback__title { font: 600 var(--app-t-panel) var(--font-ui); }
 [data-surface="app"] .state-feedback--error :is(.character-figure,.status-chip) { display: none; }
 [data-surface="app"] .state-feedback--error .state-feedback__error-icon { display: block; color: var(--st-bad); }
-.app-loading { display: grid; place-items: center; }
+.app-loading {
+  min-height: 100svh;
+  width: 100%;
+  display: grid;
+  place-items: center;
+  padding: var(--space-6);
+}
+.app-loading .state-feedback {
+  margin: 0;
+}
 .state-feedback__spinner { width: 48px; height: 48px; border: 2px solid var(--app-line); border-top-color: var(--st-info); border-radius: 50%; animation: feedback-spin 800ms linear infinite; }
 @keyframes feedback-spin { to { rotate: 360deg; } }

@@ -487,6 +487,7 @@ export interface PersistedPlanRecord {
   readonly weddingId: string;
   readonly plan: SeatingPlan;
   readonly parentVersion: number;
+  readonly restoredFromVersion?: number;
   readonly executionId: string;
   readonly evaluation: EvaluationResult;
   readonly diff?: readonly MoveRecord[];

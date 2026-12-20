@@ -56,6 +56,8 @@ export interface IdempotencyItem {
   readonly ownerId: string;
   readonly requestHash: string;
   readonly executionId: string;
+  readonly restoredPlanVersion?: number;
+  readonly restoredFromVersion?: number;
   readonly expiresAt: number;
 }
 
@@ -93,6 +95,7 @@ export interface PlanItem extends PersistedPlanRecord {
   readonly PK: string;
   readonly SK: string;
   readonly ownerId: string;
+  readonly guestSnapshot?: readonly Guest[];
 }
 
 export function createDocumentClient(): DynamoDBDocumentClient {
@@ -634,6 +637,7 @@ export class ShaadiSimRepository {
         ? { existingMovedCount: params.existingMovedCount }
         : {}),
       ...(params.options ? { options: params.options } : {}),
+      ...(params.updatedGuests ? { guestSnapshot: params.updatedGuests } : {}),
       createdAt: now,
     };
 
@@ -755,6 +759,192 @@ export class ShaadiSimRepository {
       });
 
       return { committed: false, conflict: true };
+    }
+  }
+
+  /**
+   * Atomically creates a new forward plan version cloned from a historical plan
+   * without mutating any existing version record. Protected by OCC + Idempotency-Key.
+   */
+  async restorePlanVersionTransaction(params: {
+    weddingId: string;
+    ownerId: string;
+    idempotencyKey: string;
+    requestHash: string;
+    sourceVersion: number;
+    expectedBaseVersion: number;
+    expectedWeddingRevision: number;
+    restoredPlan: SeatingPlan;
+    restoredGuests: readonly Guest[];
+    evaluation: EvaluationResult;
+  }): Promise<
+    | {
+        restored: true;
+        planVersion: number;
+        weddingRevision: number;
+        restoredFromVersion: number;
+        idempotentReplay: boolean;
+      }
+    | { restored: false; conflict: true; reason: string }
+  > {
+    const existingIdemp = await this.getIdempotencyRecord(
+      params.weddingId,
+      params.idempotencyKey,
+    );
+    if (existingIdemp) {
+      if (
+        existingIdemp.ownerId === params.ownerId &&
+        existingIdemp.requestHash === params.requestHash &&
+        existingIdemp.restoredPlanVersion
+      ) {
+        return {
+          restored: true,
+          planVersion: existingIdemp.restoredPlanVersion,
+          weddingRevision: params.expectedWeddingRevision + 1,
+          restoredFromVersion:
+            existingIdemp.restoredFromVersion ?? params.sourceVersion,
+          idempotentReplay: true,
+        };
+      }
+      return {
+        restored: false,
+        conflict: true,
+        reason: 'Idempotency-Key was already used for a different restore request.',
+      };
+    }
+
+    const nextVersion = params.expectedBaseVersion + 1;
+    const nextRevision = params.expectedWeddingRevision + 1;
+    const now = new Date().toISOString();
+    const pk = weddingPk(params.weddingId);
+    const restoreExecId = `restore_v${params.sourceVersion}_to_v${nextVersion}_${params.requestHash.slice(0, 8)}`;
+
+    const planRecord: PlanItem = {
+      PK: pk,
+      SK: planSk(nextVersion),
+      weddingId: params.weddingId,
+      ownerId: params.ownerId,
+      plan: {
+        ...params.restoredPlan,
+        version: nextVersion,
+      },
+      parentVersion: params.expectedBaseVersion,
+      restoredFromVersion: params.sourceVersion,
+      executionId: restoreExecId,
+      evaluation: params.evaluation,
+      guestSnapshot: params.restoredGuests,
+      createdAt: now,
+    };
+
+    const idempRecord: IdempotencyItem = {
+      PK: pk,
+      SK: idempSk(params.idempotencyKey),
+      ownerId: params.ownerId,
+      requestHash: params.requestHash,
+      executionId: restoreExecId,
+      restoredPlanVersion: nextVersion,
+      restoredFromVersion: params.sourceVersion,
+      expiresAt: ttlHoursFromNow(24),
+    };
+
+    try {
+      await this.docClient.send(
+        new TransactWriteCommand({
+          ClientRequestToken: deriveClientRequestToken(restoreExecId),
+          TransactItems: [
+            {
+              Put: {
+                TableName: this.tableName,
+                Item: idempRecord,
+                ConditionExpression: 'attribute_not_exists(PK)',
+              },
+            },
+            {
+              Put: {
+                TableName: this.tableName,
+                Item: planRecord,
+                ConditionExpression: 'attribute_not_exists(PK)',
+              },
+            },
+            {
+              Update: {
+                TableName: this.tableName,
+                Key: { PK: pk, SK: 'META' },
+                UpdateExpression:
+                  'SET activePlanVersion = :nextVersion, weddingRevision = :nextRevision, updatedAt = :now',
+                ConditionExpression:
+                  'ownerId = :ownerId AND activePlanVersion = :expectedBaseVersion AND weddingRevision = :expectedRevision',
+                ExpressionAttributeValues: {
+                  ':ownerId': params.ownerId,
+                  ':nextVersion': nextVersion,
+                  ':nextRevision': nextRevision,
+                  ':expectedBaseVersion': params.expectedBaseVersion,
+                  ':expectedRevision': params.expectedWeddingRevision,
+                  ':now': now,
+                },
+              },
+            },
+            {
+              Put: {
+                TableName: this.tableName,
+                Item: {
+                  PK: pk,
+                  SK: 'GUESTS',
+                  weddingId: params.weddingId,
+                  ownerId: params.ownerId,
+                  guests: params.restoredGuests,
+                  guestCount: params.restoredGuests.length,
+                  weddingRevision: nextRevision,
+                  updatedAt: now,
+                } satisfies WeddingGuestsItem,
+                ConditionExpression:
+                  'ownerId = :ownerId AND weddingRevision = :expectedRevision',
+                ExpressionAttributeValues: {
+                  ':ownerId': params.ownerId,
+                  ':expectedRevision': params.expectedWeddingRevision,
+                },
+              },
+            },
+          ],
+        }),
+      );
+
+      return {
+        restored: true,
+        planVersion: nextVersion,
+        weddingRevision: nextRevision,
+        restoredFromVersion: params.sourceVersion,
+        idempotentReplay: false,
+      };
+    } catch (error) {
+      if (!isTransactionConditionError(error)) {
+        throw error;
+      }
+      const recheck = await this.getIdempotencyRecord(
+        params.weddingId,
+        params.idempotencyKey,
+      );
+      if (
+        recheck &&
+        recheck.ownerId === params.ownerId &&
+        recheck.requestHash === params.requestHash &&
+        recheck.restoredPlanVersion
+      ) {
+        return {
+          restored: true,
+          planVersion: recheck.restoredPlanVersion,
+          weddingRevision: params.expectedWeddingRevision + 1,
+          restoredFromVersion:
+            recheck.restoredFromVersion ?? params.sourceVersion,
+          idempotentReplay: true,
+        };
+      }
+      return {
+        restored: false,
+        conflict: true,
+        reason:
+          'Concurrent plan update detected during restore. Reload the latest plan and retry.',
+      };
     }
   }
 

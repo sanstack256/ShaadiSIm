@@ -1165,5 +1165,76 @@ describe('Wedding isolation, OCC, 2-phase workflow dispatch, and end-to-end Auto
     expect(v2?.plan.version).toBe(2);
     expect(v2?.plan.seats['late-preview-1']).toBeDefined();
     expect(v1?.plan.seats['late-preview-1']).toBeUndefined();
+
+    // Stage 6: Immutable forward plan restore (restore v1 while active is v2 -> creates v3 without overwriting v1 or v2)
+    const staleRestore = await plansHandler(
+      makeAuthorizedEvent({
+        method: 'POST',
+        path: '/weddings/w-preview/plans/1/restore',
+        plannerId: owner,
+        pathParameters: { weddingId: 'w-preview', version: '1' },
+        headers: { 'Idempotency-Key': 'restore-stale-0001' },
+        body: { expectedBaseVersion: 1, expectedWeddingRevision: 1 },
+      }),
+    );
+    expect(staleRestore.statusCode).toBe(409);
+
+    const restoreRes = await plansHandler(
+      makeAuthorizedEvent({
+        method: 'POST',
+        path: '/weddings/w-preview/plans/1/restore',
+        plannerId: owner,
+        pathParameters: { weddingId: 'w-preview', version: '1' },
+        headers: { 'Idempotency-Key': 'restore-v1-ok-0001' },
+        body: { expectedBaseVersion: 2, expectedWeddingRevision: 2 },
+      }),
+    );
+    expect(restoreRes.statusCode).toBe(200);
+    const restoreBody = JSON.parse(restoreRes.body ?? '{}') as {
+      restored: boolean;
+      planVersion: number;
+      restoredFromVersion: number;
+      idempotentReplay: boolean;
+    };
+    expect(restoreBody.restored).toBe(true);
+    expect(restoreBody.planVersion).toBe(3);
+    expect(restoreBody.restoredFromVersion).toBe(1);
+    expect(restoreBody.idempotentReplay).toBe(false);
+
+    // Duplicate restore Idempotency-Key replays v3 without creating v4
+    const restoreReplay = await plansHandler(
+      makeAuthorizedEvent({
+        method: 'POST',
+        path: '/weddings/w-preview/plans/1/restore',
+        plannerId: owner,
+        pathParameters: { weddingId: 'w-preview', version: '1' },
+        headers: { 'Idempotency-Key': 'restore-v1-ok-0001' },
+        body: { expectedBaseVersion: 2, expectedWeddingRevision: 2 },
+      }),
+    );
+    expect(restoreReplay.statusCode).toBe(200);
+    expect(JSON.parse(restoreReplay.body ?? '{}')).toMatchObject({
+      restored: true,
+      planVersion: 3,
+      restoredFromVersion: 1,
+      idempotentReplay: true,
+    });
+
+    // Verify v1, v2, and v3 all exist independently and v3 matches v1's seat assignments
+    const v3Get = await plansHandler(
+      makeAuthorizedEvent({
+        method: 'GET',
+        path: '/weddings/w-preview/plans/3',
+        plannerId: owner,
+        pathParameters: { weddingId: 'w-preview', version: '3' },
+      }),
+    );
+    expect(v3Get.statusCode).toBe(200);
+    const v3Data = JSON.parse(v3Get.body ?? '{}');
+    expect(v3Data.plan.version).toBe(3);
+    expect(v3Data.parentVersion).toBe(2);
+    expect(v3Data.restoredFromVersion).toBe(1);
+    expect(v3Data.plan.seats).toEqual(v1?.plan.seats);
+    expect((await repo.getPlanVersion('w-preview', 2))?.plan.seats['late-preview-1']).toBeDefined();
   });
 });

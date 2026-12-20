@@ -40,6 +40,11 @@ export interface CommitRepairBody {
   readonly expectedWeddingRevision: number;
 }
 
+export interface RestorePlanBody {
+  readonly expectedBaseVersion: number;
+  readonly expectedWeddingRevision: number;
+}
+
 export function isValidWeddingId(value: string | undefined): value is string {
   return typeof value === 'string' && ID_REGEX.test(value);
 }
@@ -291,6 +296,42 @@ export function validateCommitRepairBody(
     ok: true,
     value: {
       optionId: obj.optionId,
+      expectedBaseVersion: obj.expectedBaseVersion,
+      expectedWeddingRevision: obj.expectedWeddingRevision,
+    },
+  };
+}
+
+export function validateRestorePlanBody(
+  raw: unknown,
+): { ok: true; value: RestorePlanBody } | { ok: false; error: string } {
+  if (!raw || typeof raw !== 'object') {
+    return { ok: false, error: 'Payload must be a JSON object.' };
+  }
+  const obj = raw as Record<string, unknown>;
+  if (
+    typeof obj.expectedBaseVersion !== 'number' ||
+    !Number.isInteger(obj.expectedBaseVersion) ||
+    obj.expectedBaseVersion < 1
+  ) {
+    return {
+      ok: false,
+      error: 'expectedBaseVersion must be an integer >= 1.',
+    };
+  }
+  if (
+    typeof obj.expectedWeddingRevision !== 'number' ||
+    !Number.isInteger(obj.expectedWeddingRevision) ||
+    obj.expectedWeddingRevision < 1
+  ) {
+    return {
+      ok: false,
+      error: 'expectedWeddingRevision must be an integer >= 1.',
+    };
+  }
+  return {
+    ok: true,
+    value: {
       expectedBaseVersion: obj.expectedBaseVersion,
       expectedWeddingRevision: obj.expectedWeddingRevision,
     },

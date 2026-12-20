@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { DescribeExecutionCommand, SFNClient } from '@aws-sdk/client-sfn';
 import type { APIGatewayProxyStructuredResultV2 } from 'aws-lambda';
 import { evaluatePlan } from '../../../shared/solver';
@@ -17,6 +18,7 @@ import {
   isValidIdempotencyKey,
   isValidWeddingId,
   validateCommitRepairBody,
+  validateRestorePlanBody,
 } from '../lib/validation';
 
 const STALE_STARTING_THRESHOLD_MS = 30_000;
@@ -404,6 +406,187 @@ export function createApiPlansHandler(deps: ApiPlansDependencies) {
       });
     }
 
+    // POST /weddings/{weddingId}/plans/{version}/restore
+    const versionParam = event.pathParameters?.version;
+    if (versionParam && method === 'POST' && rawPath.endsWith('/restore')) {
+      const startedAt = Date.now();
+      const sourceVersion = Number(versionParam);
+      if (!Number.isInteger(sourceVersion) || sourceVersion < 1) {
+        return errorResponse(
+          400,
+          'INVALID_VERSION',
+          'Plan version to restore must be a positive integer.',
+        );
+      }
+      const idempotencyKey = getHeaderInsensitive(event.headers, 'idempotency-key');
+      if (!isValidIdempotencyKey(idempotencyKey)) {
+        return errorResponse(
+          400,
+          'MISSING_IDEMPOTENCY_KEY',
+          'Header "Idempotency-Key" (8-128 alphanumeric/hyphen/underscore chars) is required.',
+        );
+      }
+
+      const parsed = parseJsonBody<unknown>(event);
+      if (!parsed.ok) {
+        return errorResponse(400, 'INVALID_BODY', parsed.error);
+      }
+      const validated = validateRestorePlanBody(parsed.data);
+      if (!validated.ok) {
+        return errorResponse(400, 'VALIDATION_ERROR', validated.error);
+      }
+      const { expectedBaseVersion, expectedWeddingRevision } = validated.value;
+
+      const requestHash = createHash('sha256')
+        .update(
+          JSON.stringify({
+            op: 'RESTORE_PLAN',
+            weddingId,
+            sourceVersion,
+            expectedBaseVersion,
+            expectedWeddingRevision,
+          }),
+        )
+        .digest('hex');
+
+      const existingIdemp = await repo.getIdempotencyRecord(
+        weddingId,
+        idempotencyKey,
+      );
+      if (existingIdemp) {
+        if (
+          existingIdemp.ownerId === plannerId &&
+          existingIdemp.requestHash === requestHash &&
+          existingIdemp.restoredPlanVersion
+        ) {
+          return jsonResponse(200, {
+            restored: true,
+            planVersion: existingIdemp.restoredPlanVersion,
+            restoredFromVersion:
+              existingIdemp.restoredFromVersion ?? sourceVersion,
+            idempotentReplay: true,
+          });
+        }
+        return errorResponse(
+          409,
+          'IDEMPOTENCY_CONFLICT',
+          'Idempotency-Key was already used with a different request payload.',
+        );
+      }
+
+      const [freshMeta, guestsItem, sourcePlanItem] = await Promise.all([
+        repo.getWeddingMeta(weddingId, true),
+        repo.getWeddingGuests(weddingId, true),
+        repo.getPlanVersion(weddingId, sourceVersion),
+      ]);
+
+      if (!freshMeta || !guestsItem) {
+        return errorResponse(404, 'WEDDING_NOT_FOUND', `Wedding "${weddingId}" not found.`);
+      }
+      if (!sourcePlanItem) {
+        return errorResponse(
+          404,
+          'PLAN_NOT_FOUND',
+          `Historical plan version v${sourceVersion} not found for wedding "${weddingId}".`,
+        );
+      }
+      if (
+        freshMeta.activePlanVersion !== expectedBaseVersion ||
+        freshMeta.weddingRevision !== expectedWeddingRevision
+      ) {
+        return errorResponse(
+          409,
+          'STALE_BASE_VERSION',
+          `Plan has changed since load (current v${freshMeta.activePlanVersion} rev ${freshMeta.weddingRevision}; expected v${expectedBaseVersion} rev ${expectedWeddingRevision}). Reload before restoring.`,
+          {
+            activePlanVersion: freshMeta.activePlanVersion,
+            weddingRevision: freshMeta.weddingRevision,
+          },
+        );
+      }
+
+      // Derive compatible guest roster for the restored historical plan without fabricating records
+      const seatGuestIds = Object.keys(sourcePlanItem.plan.seats);
+      const restoredGuests = sourcePlanItem.guestSnapshot
+        ? [...sourcePlanItem.guestSnapshot]
+        : guestsItem.guests.filter((g) => Boolean(sourcePlanItem.plan.seats[g.id]));
+
+      const restoredGuestIdSet = new Set(restoredGuests.map((g) => g.id));
+      const missingGuests = seatGuestIds.filter((id) => !restoredGuestIdSet.has(id));
+      if (missingGuests.length > 0) {
+        return errorResponse(
+          422,
+          'RESTORE_INCOMPATIBLE',
+          `Cannot safely restore Plan v${sourceVersion}: ${missingGuests.length} seated guest(s) no longer exist in the wedding roster.`,
+        );
+      }
+
+      const clonedPlan = {
+        ...sourcePlanItem.plan,
+        seats: Object.fromEntries(
+          Object.entries(sourcePlanItem.plan.seats).map(([gid, seat]) => [
+            gid,
+            { ...seat },
+          ]),
+        ),
+        version: expectedBaseVersion + 1,
+      };
+
+      const verifiedEval = evaluatePlan(
+        clonedPlan,
+        restoredGuests,
+        freshMeta.tables,
+        freshMeta.zones,
+        clonedPlan.atHour ?? 20,
+      );
+      if (!verifiedEval.valid || verifiedEval.hardViolationCount > 0) {
+        return errorResponse(
+          422,
+          'RESTORE_HARD_VIOLATION',
+          `Plan v${sourceVersion} fails independent hard-constraint validation against the current hall configuration and cannot be restored.`,
+          { violations: verifiedEval.violations },
+        );
+      }
+
+      const restoreResult = await repo.restorePlanVersionTransaction({
+        weddingId,
+        ownerId: plannerId,
+        idempotencyKey,
+        requestHash,
+        sourceVersion,
+        expectedBaseVersion,
+        expectedWeddingRevision,
+        restoredPlan: clonedPlan,
+        restoredGuests,
+        evaluation: verifiedEval,
+      });
+
+      if (!restoreResult.restored) {
+        return errorResponse(409, 'STALE_BASE_VERSION', restoreResult.reason);
+      }
+
+      console.info(
+        JSON.stringify({
+          event: 'API_RESTORE_PLAN_VERSION',
+          weddingId,
+          sourceVersion,
+          newPlanVersion: restoreResult.planVersion,
+          weddingRevision: restoreResult.weddingRevision,
+          idempotentReplay: restoreResult.idempotentReplay,
+          score: verifiedEval.score,
+          durationMs: Date.now() - startedAt,
+        }),
+      );
+
+      return jsonResponse(200, {
+        restored: true,
+        planVersion: restoreResult.planVersion,
+        weddingRevision: restoreResult.weddingRevision,
+        restoredFromVersion: restoreResult.restoredFromVersion,
+        idempotentReplay: restoreResult.idempotentReplay,
+      });
+    }
+
     // GET /weddings/{weddingId}/plans/latest
     if (rawPath.endsWith('/plans/latest')) {
       const latest = await repo.getLatestPlan(weddingId);
@@ -418,6 +601,7 @@ export function createApiPlansHandler(deps: ApiPlansDependencies) {
         weddingId: latest.weddingId,
         plan: latest.plan,
         parentVersion: latest.parentVersion,
+        restoredFromVersion: latest.restoredFromVersion,
         executionId: latest.executionId,
         evaluation: latest.evaluation,
         diff: latest.diff,
@@ -428,7 +612,6 @@ export function createApiPlansHandler(deps: ApiPlansDependencies) {
     }
 
     // GET /weddings/{weddingId}/plans/{version}
-    const versionParam = event.pathParameters?.version;
     if (versionParam) {
       const versionNum = Number(versionParam);
       if (!Number.isInteger(versionNum) || versionNum < 1) {
@@ -450,6 +633,7 @@ export function createApiPlansHandler(deps: ApiPlansDependencies) {
         weddingId: planItem.weddingId,
         plan: planItem.plan,
         parentVersion: planItem.parentVersion,
+        restoredFromVersion: planItem.restoredFromVersion,
         executionId: planItem.executionId,
         evaluation: planItem.evaluation,
         diff: planItem.diff,

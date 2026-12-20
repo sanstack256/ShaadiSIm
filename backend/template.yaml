@@ -535,6 +535,12 @@ Resources:
             ApiId: !Ref ShaadiSimHttpApi
             Path: /weddings/{weddingId}/plans/{version}
             Method: GET
+        PostRestorePlanVersion:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ShaadiSimHttpApi
+            Path: /weddings/{weddingId}/plans/{version}/restore
+            Method: POST
     Metadata:
       BuildMethod: makefile
 

@@ -1059,6 +1059,64 @@ export function HallPage() {
     [notify],
   );
 
+  const handleRestoreHistoricalVersion = useCallback(
+    async (sourceVersion: number) => {
+      if (!persistedWedding || !apiClient.isConfigured) {
+        throw new Error('Connect to the AWS API and create a persisted plan before restoring.');
+      }
+
+      const restored = await apiClient.restorePlanVersion(
+        persistedWedding.weddingId,
+        sourceVersion,
+        {
+          expectedBaseVersion: persistedWedding.activePlanVersion,
+          expectedWeddingRevision: persistedWedding.revision,
+        },
+        createIdempotencyKey(`restore_v${sourceVersion}`),
+      );
+
+      // Independently retrieve the newly created forward plan version & refreshed wedding roster
+      const [persistedPlan, refreshedWedding] = await Promise.all([
+        apiClient.getPlanVersion(
+          persistedWedding.weddingId,
+          restored.planVersion,
+        ),
+        apiClient.getWedding(persistedWedding.weddingId),
+      ]);
+
+      setGuests(refreshedWedding.guests);
+      setPersistedWedding({
+        weddingId: refreshedWedding.weddingId,
+        revision: refreshedWedding.weddingRevision,
+        activePlanVersion: persistedPlan.plan.version,
+      });
+      awsWeddingRef.current = {
+        weddingId: refreshedWedding.weddingId,
+        revision: refreshedWedding.weddingRevision,
+      };
+      setPreviewRepairOption(null);
+      dispatchHistory({ type: 'COMMIT', nextPlan: persistedPlan.plan });
+
+      const summary = `Restored Plan v${sourceVersion} as new immutable Plan v${persistedPlan.plan.version} (score ${persistedPlan.evaluation.score}/100). Previous versions remain untouched.`;
+      setAwsWorkflow({
+        status: 'succeeded',
+        executionId: persistedPlan.executionId,
+        currentStep: 'RESTORED',
+        planVersion: persistedPlan.plan.version,
+        message: summary,
+      });
+      setFeedback({ expression: 'happy', message: summary, succeeded: true });
+      setLiveAnnouncement(summary);
+      notify({
+        title: `Created Plan v${persistedPlan.plan.version} from v${sourceVersion}`,
+        description: summary,
+        tone: 'success',
+        characterId: 'meera',
+      });
+    },
+    [persistedWedding, notify],
+  );
+
   const toggleDemoMode = useCallback(() => {
     if (isDemoMode) {
       setSearchParams({});
@@ -1693,6 +1751,7 @@ export function HallPage() {
         weddingId={persistedWedding?.weddingId ?? null}
         latestVersion={persistedWedding?.activePlanVersion ?? 0}
         onInspectVersionLocally={handleInspectHistoricalVersion}
+        onRestoreVersionAsNew={handleRestoreHistoricalVersion}
       />
 
       <HallSettingsModal

@@ -352,6 +352,58 @@ async function main() {
   report.infeasibleDiagnostics = infLateFinal.diagnostics;
   report.planV2PreservedAfterInfeasible = true;
 
+  // 13. Stage 6: Immutable forward plan restore (restore v1 while active is v2 -> creates v3)
+  const staleRestore = await req(`/weddings/${weddingId}/plans/1/restore`, {
+    method: 'POST',
+    token,
+    headers: { 'Idempotency-Key': `s6_restore_stale_${crypto.randomBytes(4).toString('hex')}` },
+    body: { expectedBaseVersion: 1, expectedWeddingRevision: 1 },
+  });
+  assert.equal(staleRestore.status, 409, `Expected 409 stale restore, got ${staleRestore.status}`);
+  report.staleRestoreRejectedStatus = staleRestore.status;
+
+  const restoreKey = `s6_restore_v1_${crypto.randomBytes(5).toString('hex')}`;
+  const restoreRes = await req(`/weddings/${weddingId}/plans/1/restore`, {
+    method: 'POST',
+    token,
+    headers: { 'Idempotency-Key': restoreKey },
+    body: { expectedBaseVersion: 2, expectedWeddingRevision: 2 },
+  });
+  assert.equal(restoreRes.status, 200, `Restore failed: ${JSON.stringify(restoreRes.body)}`);
+  assert.equal(restoreRes.body.restored, true);
+  assert.equal(restoreRes.body.planVersion, 3);
+  assert.equal(restoreRes.body.restoredFromVersion, 1);
+
+  const restoreReplay = await req(`/weddings/${weddingId}/plans/1/restore`, {
+    method: 'POST',
+    token,
+    headers: { 'Idempotency-Key': restoreKey },
+    body: { expectedBaseVersion: 2, expectedWeddingRevision: 2 },
+  });
+  assert.equal(restoreReplay.status, 200);
+  assert.equal(restoreReplay.body.idempotentReplay, true);
+  assert.equal(restoreReplay.body.planVersion, 3);
+
+  const planV3 = await req(`/weddings/${weddingId}/plans/3`, { token });
+  assert.equal(planV3.status, 200);
+  assert.equal(planV3.body.plan.version, 3);
+  assert.equal(planV3.body.parentVersion, 2);
+  assert.equal(planV3.body.restoredFromVersion, 1);
+  assert.deepEqual(planV3.body.plan.seats, planV1Before.body.plan.seats);
+
+  const planV2StillIntact = await req(`/weddings/${weddingId}/plans/2`, { token });
+  assert.equal(planV2StillIntact.status, 200);
+  assert.equal(Object.keys(planV2StillIntact.body.plan.seats).length, 15);
+
+  report.forwardRestoreResult = {
+    newPlanVersion: planV3.body.plan.version,
+    parentVersion: planV3.body.parentVersion,
+    restoredFromVersion: planV3.body.restoredFromVersion,
+    executionId: planV3.body.executionId,
+    duplicateRestoreReplayVerified: true,
+    v1AndV2PreservedImmutable: true,
+  };
+
   console.log(JSON.stringify({ ok: true, report }, null, 2));
 }
 

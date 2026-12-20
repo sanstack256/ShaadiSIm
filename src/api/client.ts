@@ -99,6 +99,14 @@ export interface CommitRepairResponse {
   readonly idempotentReplay?: boolean;
 }
 
+export interface RestorePlanResponse {
+  readonly restored: boolean;
+  readonly planVersion: number;
+  readonly weddingRevision?: number;
+  readonly restoredFromVersion: number;
+  readonly idempotentReplay?: boolean;
+}
+
 export interface ApiClient {
   readonly baseUrl: string | null;
   readonly isConfigured: boolean;
@@ -150,6 +158,15 @@ export interface ApiClient {
     weddingId: string,
     version: number,
   ): Promise<PersistedPlanRecord>;
+  restorePlanVersion(
+    weddingId: string,
+    sourceVersion: number,
+    payload: {
+      expectedBaseVersion: number;
+      expectedWeddingRevision: number;
+    },
+    idempotencyKey: string,
+  ): Promise<RestorePlanResponse>;
 }
 
 const SESSION_STORAGE_KEY = 'shaadisim.plannerSession.v1';
@@ -361,6 +378,16 @@ export function createApiClient(
       rawRequest<PersistedPlanRecord>(
         `/weddings/${encodeURIComponent(weddingId)}/plans/${version}`,
         { auth: true },
+      ),
+    restorePlanVersion: (weddingId, sourceVersion, payload, idempotencyKey) =>
+      rawRequest<RestorePlanResponse>(
+        `/weddings/${encodeURIComponent(weddingId)}/plans/${sourceVersion}/restore`,
+        {
+          method: 'POST',
+          body: payload,
+          headers: { 'Idempotency-Key': idempotencyKey },
+          auth: true,
+        },
       ),
   };
 }

@@ -52,12 +52,18 @@ describe('Character asset architecture', () => {
     expect(meeraNeutral.src).toBeNull();
   });
 
-  it('renders graceful missing-asset fallback when no illustration file is supplied yet', () => {
+  it('renders graceful missing-asset fallback when an illustration file is unavailable', () => {
     render(
       <CharacterFigure
         characterId="prakash-uncle"
         expression="worried"
         size="lg"
+        assetOverride={{
+          src: null,
+          format: null,
+          available: false,
+          expectedPath: 'src/assets/characters/prakash-uncle/worried.webp',
+        }}
       />,
     );
 
@@ -68,11 +74,15 @@ describe('Character asset architecture', () => {
     expect(screen.getByText('Worried')).toBeInTheDocument();
   });
 
-  it('resolves supplied optimized WebP illustrations for Kamla Dadi', () => {
-    const dadiHappy = resolveCharacterAsset('kamla-dadi', 'happy');
-    expect(dadiHappy.available).toBe(true);
-    expect(dadiHappy.format).toBe('webp');
-    expect(dadiHappy.src).toBeTruthy();
+  it('resolves supplied optimized WebP illustrations for all eight characters and all three expressions', () => {
+    for (const character of CHARACTER_LIST) {
+      for (const expression of CHARACTER_EXPRESSIONS) {
+        const asset = resolveCharacterAsset(character.id, expression);
+        expect(asset.available).toBe(true);
+        expect(asset.format).toBe('webp');
+        expect(asset.src).toBeTruthy();
+      }
+    }
   });
 
   it('renders supplied image assets and falls back gracefully if image loading fails', () => {

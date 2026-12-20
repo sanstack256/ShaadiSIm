@@ -47,4 +47,4 @@ Every external dependency and font used in ShaadiSim is listed below with its li
 ## Assets
 
 - `public/favicon.svg`: Original SVG created for ShaadiSim during Winter Hacks 2026.
-- Character illustrations in `assets/` & `src/assets/characters/` (`meera`, `balbir-uncle`, `gupta-ji`, `late-sharmas`): Team-supplied transparent PNG illustrations. Remaining characters (`kamla-dadi`, `prakash-uncle`, `farah`, `chintu`) use accessible fallback slots until supplied.
+- Character illustrations in `assets/` & `src/assets/characters/` (`meera`, `kamla-dadi`, `balbir-uncle`, `prakash-uncle`, `late-sharmas`, `farah`, `chintu`, `gupta-ji`): Team-supplied transparent PNG illustrations and locally encoded WebP assets across all three expressions (`neutral`, `worried`, `happy`).

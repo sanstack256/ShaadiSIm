@@ -1,8 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion, useScroll, useSpring } from 'framer-motion';
 import {
   Accessibility,
+  ArrowDown,
   ArrowRight,
   CheckCircle2,
   Cloud,
@@ -85,10 +86,11 @@ export function LandingPage() {
   const [heroMeeraExpression, setHeroMeeraExpression] =
     useState<CharacterExpression>('neutral');
   const [selectedCharacterId, setSelectedCharacterId] =
-    useState<CharacterId>('balbir-uncle');
+    useState<CharacterId>('kamla-dadi');
   const [selectedExpression, setSelectedExpression] =
     useState<CharacterExpression>('neutral');
   const [architectureOpen, setArchitectureOpen] = useState(false);
+  const [showFloatingCoach, setShowFloatingCoach] = useState(false);
 
   const [beats, setBeats] = useState<StoryBeatState>({
     dadiWarm: false,
@@ -97,6 +99,16 @@ export function LandingPage() {
     sharmasRepaired: false,
     chintuRehearsed: false,
   });
+
+  // Only show floating MeeraCoach after scrolling past the hero so there are never two Meeras on screen
+  useEffect(() => {
+    const onScroll = () => {
+      setShowFloatingCoach(window.scrollY > 520);
+    };
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
 
   const beatsResolvedCount = useMemo(
     () => Object.values(beats).filter(Boolean).length,
@@ -112,8 +124,8 @@ export function LandingPage() {
     beatsResolvedCount === 5
       ? 'All five winter wedding rules solved! You are ready for the 400-guest Hall.'
       : beatsResolvedCount > 0
-        ? `${beatsResolvedCount}/5 story constraints resolved. Keep scrolling or jump straight into the Hall!`
-        : 'Welcome to the Sharma-Verma winter wedding! Try each character beat below, or jump straight into the Hall.';
+        ? `${beatsResolvedCount}/5 story constraints resolved. Keep going or jump into the Hall!`
+        : 'Try toggling any character scene to see the winter seating rules in action.';
 
   return (
     <div className="landing">
@@ -142,52 +154,42 @@ export function LandingPage() {
       <AppNav
         activeStage="story"
         rightSlot={
-          <div className="landing-nav-actions">
-            <Button
-              variant="ghost"
-              size="sm"
-              leftIcon={<Cloud size={16} aria-hidden="true" />}
-              onClick={() => setArchitectureOpen(true)}
-            >
-              AWS Stack
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              rightIcon={<ArrowRight size={15} aria-hidden="true" />}
-              onClick={() => navigate('/hall')}
-            >
-              Skip Story → Hall
-            </Button>
-          </div>
+          <Button
+            variant="ghost"
+            size="sm"
+            leftIcon={<Cloud size={15} aria-hidden="true" />}
+            onClick={() => setArchitectureOpen(true)}
+          >
+            AWS Stack
+          </Button>
         }
       />
 
       <main id="main-content">
-        {/* ACT 0: HERO */}
+        {/* ACT 0: EDITORIAL HERO */}
         <section className="landing-hero">
           <svg
             className="landing-hero__wind"
-            viewBox="0 0 1440 520"
+            viewBox="0 0 1440 600"
             preserveAspectRatio="none"
             aria-hidden="true"
           >
             <path
-              d="M -40 120 C 260 90, 480 180, 820 120 C 1060 80, 1260 150, 1500 100"
+              d="M -40 140 C 260 100, 480 200, 820 130 C 1060 80, 1260 160, 1500 105"
               fill="none"
               stroke="#B5F5F4"
               strokeWidth="4"
               strokeLinecap="round"
             />
             <path
-              d="M -20 310 C 310 270, 560 360, 880 290 C 1120 240, 1300 320, 1490 275"
+              d="M -20 350 C 310 310, 560 400, 880 330 C 1120 275, 1300 355, 1490 310"
               fill="none"
               stroke="#B5F5F4"
               strokeWidth="3"
               strokeLinecap="round"
             />
             <path
-              d="M -60 440 C 220 410, 520 470, 920 420 C 1180 390, 1340 440, 1500 415"
+              d="M -60 500 C 220 465, 520 530, 920 475 C 1180 440, 1340 495, 1500 468"
               fill="none"
               stroke="#B5F5F4"
               strokeWidth="3"
@@ -206,7 +208,10 @@ export function LandingPage() {
                 ease: motionEase.out,
               }}
             >
-              <StatusChip variant="cold" label="Winter Hacks 2026 · Live on AWS" />
+              <div className="landing-hero__eyebrow">
+                <StatusChip variant="cold" label="Winter Hacks 2026 · Built on AWS" />
+                <span className="landing-hero__meta">40 tables · 400 seats · 0 hard rules broken</span>
+              </div>
 
               <h1 className="landing-hero__headline">
                 400 guests.{' '}
@@ -216,10 +221,10 @@ export function LandingPage() {
               </h1>
 
               <p className="landing-hero__lead">
-                You are Meera&apos;s assistant planner for the Sharma-Verma winter
-                wedding. Seat 400 guests across 40 tables without a single family
-                war, a shivering grandmother, or a blocked wheelchair — then repair
-                the plan in seconds when relatives RSVP late.
+                You&apos;re Meera&apos;s assistant planner for the Sharma-Verma winter
+                wedding. Seat 400 guests across 40 tables without a family war, a
+                shivering grandmother, or a blocked wheelchair — then repair the
+                chart in seconds when relatives RSVP late.
               </p>
 
               <div className="landing-hero__cta-row">
@@ -255,36 +260,58 @@ export function LandingPage() {
                 </Button>
               </div>
 
-              <div className="landing-hero__chips" aria-label="Core seating constraints">
-                <StatusChip variant="warm" label="Elders stay warm" />
-                <StatusChip variant="wheelchair" label="Clear wheelchair aisles" />
-                <StatusChip variant="violation" label="Keep feuding uncles apart" />
-                <StatusChip variant="late" label="Minimal-move late RSVPs" />
-              </div>
+              <ul className="landing-hero__pillars" aria-label="Core seating constraints">
+                <li>
+                  <Flame size={15} aria-hidden="true" />
+                  <span>Elders stay warm</span>
+                </li>
+                <li>
+                  <Accessibility size={15} aria-hidden="true" />
+                  <span>Clear wheelchair aisles</span>
+                </li>
+                <li>
+                  <ShieldCheck size={15} aria-hidden="true" />
+                  <span>Keep feuding uncles apart</span>
+                </li>
+                <li>
+                  <UserPlus size={15} aria-hidden="true" />
+                  <span>Minimal-move late RSVPs</span>
+                </li>
+              </ul>
+
+              <a href="#beat-dadi" className="landing-hero__scroll-cue">
+                <ArrowDown size={15} aria-hidden="true" />
+                <span>Meet the wedding guests &amp; rules</span>
+              </a>
             </motion.div>
 
             <motion.div
               className="landing-hero__visual"
-              initial={{ opacity: 0, x: 32 }}
+              initial={{ opacity: 0, x: 28 }}
               animate={{ opacity: 1, x: 0 }}
               transition={{
                 duration: motionDurationSec.large,
                 ease: motionEase.out,
               }}
             >
-              <div className="landing-hero__glow" aria-hidden="true" />
-              <CharacterFigure
-                characterId="meera"
-                expression={heroMeeraExpression}
-                size="hero"
-                showExpressionBadge
-                dialogue={
-                  heroMeeraExpression === 'happy'
-                    ? 'Let’s get everyone seated before the baraat arrives!'
-                    : 'Hover "Open the Hall" or scroll through the 5 seating rules below.'
-                }
-                alt="Meera, ShaadiSim's wedding planner guide"
-              />
+              <div className="landing-hero__stage">
+                <div className="landing-hero__glow" aria-hidden="true" />
+                <div className="landing-hero__ring" aria-hidden="true" />
+                <CharacterFigure
+                  characterId="meera"
+                  expression={heroMeeraExpression}
+                  size="hero"
+                  alt="Meera, ShaadiSim's wedding planner guide"
+                />
+                <div className="landing-hero__speech">
+                  <span className="landing-hero__speaker">Meera · Lead Planner</span>
+                  <p className="font-note">
+                    {heroMeeraExpression === 'happy'
+                      ? '“Let’s seat all 400 guests before the baraat arrives!”'
+                      : '“Hover Open the Hall — or scroll down to meet the five rules.”'}
+                  </p>
+                </div>
+              </div>
             </motion.div>
           </div>
         </section>
@@ -307,8 +334,8 @@ export function LandingPage() {
               </h2>
               <p className="landing-section__subtitle">
                 Every constraint in ShaadiSim belongs to a real person at the wedding.
-                Try each interactive scene below to see how the solver evaluates warmth,
-                family peace, accessibility, late arrivals, and mid-evening chaos.
+                Try each interactive scene to see how the solver balances winter warmth,
+                family peace, accessibility, late arrivals, and evening chaos.
               </p>
             </div>
 
@@ -319,22 +346,33 @@ export function LandingPage() {
                 className="story-beat"
                 initial={{ opacity: 0, y: 24 }}
                 whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true, amount: 0.25 }}
+                viewport={{ once: true, amount: 0.2 }}
                 transition={{ duration: motionDurationSec.medium, ease: motionEase.out }}
               >
                 <div className="story-beat__copy">
                   <StatusChip
                     variant={beats.dadiWarm ? 'valid' : 'cold'}
-                    icon={beats.dadiWarm ? <CheckCircle2 size={14} aria-hidden="true" /> : <Snowflake size={14} aria-hidden="true" />}
-                    label={beats.dadiWarm ? 'Rule learned: Elders stay warm' : 'Beat 1 · Warmth & Draught'}
+                    icon={
+                      beats.dadiWarm ? (
+                        <CheckCircle2 size={14} aria-hidden="true" />
+                      ) : (
+                        <Snowflake size={14} aria-hidden="true" />
+                      )
+                    }
+                    label={
+                      beats.dadiWarm
+                        ? 'Rule learned: Elders stay warm'
+                        : 'Beat 1 · Warmth & Draught'
+                    }
                   />
                   <h3 className="story-beat__title">
                     &ldquo;Dadi can feel a draught from three rooms away.&rdquo;
                   </h3>
                   <p className="story-beat__desc">
-                    Winter wedding halls fight a constant battle between angeethi heaters
-                    and cold entrance draughts. Elders are protected by a hard
-                    <code> ELDER_DRAUGHT</code> rule — never silently overridden by a soft score.
+                    Winter banquet halls fight a constant battle between angeethi heaters
+                    and cold entrance draughts. Elders are protected by a hard{' '}
+                    <code>ELDER_DRAUGHT</code> rule — never silently traded away for soft
+                    preferences.
                   </p>
                   <div className="story-beat__actions">
                     <Button
@@ -352,12 +390,27 @@ export function LandingPage() {
                   </div>
                 </div>
 
-                <Card tone={beats.dadiWarm ? 'warm' : 'cold'} className="story-beat__scene">
-                  <div className="story-scene__stage">
+                <div
+                  className={cn(
+                    'story-scene',
+                    beats.dadiWarm ? 'story-scene--warm' : 'story-scene--cold',
+                  )}
+                >
+                  <div className="story-scene__env-bar" aria-hidden="true">
+                    <span className={cn('story-zone-tag story-zone-tag--cold', !beats.dadiWarm && 'story-zone-tag--active')}>
+                      <Snowflake size={13} /> Door Draught (T33)
+                    </span>
+                    <span className="story-zone-arrow">→</span>
+                    <span className={cn('story-zone-tag story-zone-tag--warm', beats.dadiWarm && 'story-zone-tag--active')}>
+                      <Flame size={13} /> Angeethi Heater (T2)
+                    </span>
+                  </div>
+
+                  <div className="story-scene__center">
                     <CharacterFigure
                       characterId="kamla-dadi"
                       expression={beats.dadiWarm ? 'happy' : 'worried'}
-                      size="md"
+                      size="lg"
                       showExpressionBadge
                       dialogue={
                         beats.dadiWarm
@@ -365,18 +418,19 @@ export function LandingPage() {
                           : 'Brrr! The baraat door draught is hitting Table 33!'
                       }
                     />
-                    <div className="story-scene__readout">
-                      <StatusChip
-                        variant={beats.dadiWarm ? 'warm' : 'violation'}
-                        label={
-                          beats.dadiWarm
-                            ? 'Table T2 · Warm Index 88 · 0 Violations'
-                            : 'Table T33 · Draught Zone · ELDER_DRAUGHT'
-                        }
-                      />
-                    </div>
                   </div>
-                </Card>
+
+                  <div className="story-scene__footer">
+                    <StatusChip
+                      variant={beats.dadiWarm ? 'warm' : 'violation'}
+                      label={
+                        beats.dadiWarm
+                          ? 'Table T2 · Warm Index 88 · 0 Violations'
+                          : 'Table T33 · Draught Zone · ELDER_DRAUGHT'
+                      }
+                    />
+                  </div>
+                </div>
               </motion.article>
 
               {/* BEAT 2: BALBIR & PRAKASH UNCLE */}
@@ -385,13 +439,19 @@ export function LandingPage() {
                 className="story-beat"
                 initial={{ opacity: 0, y: 24 }}
                 whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true, amount: 0.25 }}
+                viewport={{ once: true, amount: 0.2 }}
                 transition={{ duration: motionDurationSec.medium, ease: motionEase.out }}
               >
                 <div className="story-beat__copy">
                   <StatusChip
                     variant={beats.unclesSeparated ? 'valid' : 'violation'}
-                    icon={beats.unclesSeparated ? <CheckCircle2 size={14} aria-hidden="true" /> : <Users size={14} aria-hidden="true" />}
+                    icon={
+                      beats.unclesSeparated ? (
+                        <CheckCircle2 size={14} aria-hidden="true" />
+                      ) : (
+                        <Users size={14} aria-hidden="true" />
+                      )
+                    }
                     label={
                       beats.unclesSeparated
                         ? 'Rule learned: Keep apart'
@@ -402,8 +462,8 @@ export function LandingPage() {
                     &ldquo;Some seating charts are really peace treaties.&rdquo;
                   </h3>
                   <p className="story-beat__desc">
-                    Balbir Uncle and Prakash Uncle have a symmetric hard{' '}
-                    <code>KEEP_APART</code> constraint. Even during automated multi-seed
+                    Balbir Uncle and Prakash Uncle carry a symmetric hard{' '}
+                    <code>KEEP_APART</code> constraint. Even during parallel multi-seed
                     solving or late RSVP repairs, the conflict graph forbids placing them
                     at the same table.
                   </p>
@@ -426,33 +486,45 @@ export function LandingPage() {
                   </div>
                 </div>
 
-                <Card tone={beats.unclesSeparated ? 'warm' : 'default'} className="story-beat__scene">
+                <div
+                  className={cn(
+                    'story-scene',
+                    beats.unclesSeparated ? 'story-scene--warm' : 'story-scene--alert',
+                  )}
+                >
                   <div className="story-scene__duet">
                     <CharacterFigure
                       characterId="balbir-uncle"
                       expression={beats.unclesSeparated ? 'happy' : 'worried'}
-                      size="sm"
+                      size="md"
                       showExpressionBadge
                     />
-                    <div
-                      className={cn(
-                        'story-scene__tether',
-                        beats.unclesSeparated
-                          ? 'story-scene__tether--calm'
-                          : 'story-scene__tether--clash',
-                      )}
-                      aria-hidden="true"
-                    >
-                      <span>{beats.unclesSeparated ? 'T10 ↔ T28' : 'BOTH AT T12!'}</span>
+
+                    <div className="story-scene__tether-col" aria-hidden="true">
+                      <span
+                        className={cn(
+                          'story-scene__tether',
+                          beats.unclesSeparated
+                            ? 'story-scene__tether--calm'
+                            : 'story-scene__tether--clash',
+                        )}
+                      >
+                        {beats.unclesSeparated ? 'T10 ↔ T28' : 'CLASH · T12'}
+                      </span>
+                      <span className="story-scene__tether-sub">
+                        {beats.unclesSeparated ? 'Separate tables' : 'Same table!'}
+                      </span>
                     </div>
+
                     <CharacterFigure
                       characterId="prakash-uncle"
                       expression={beats.unclesSeparated ? 'happy' : 'worried'}
-                      size="sm"
+                      size="md"
                       showExpressionBadge
                     />
                   </div>
-                  <div className="story-scene__readout">
+
+                  <div className="story-scene__footer">
                     <StatusChip
                       variant={beats.unclesSeparated ? 'valid' : 'violation'}
                       label={
@@ -462,7 +534,7 @@ export function LandingPage() {
                       }
                     />
                   </div>
-                </Card>
+                </div>
               </motion.article>
 
               {/* BEAT 3: FARAH */}
@@ -471,13 +543,19 @@ export function LandingPage() {
                 className="story-beat"
                 initial={{ opacity: 0, y: 24 }}
                 whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true, amount: 0.25 }}
+                viewport={{ once: true, amount: 0.2 }}
                 transition={{ duration: motionDurationSec.medium, ease: motionEase.out }}
               >
                 <div className="story-beat__copy">
                   <StatusChip
                     variant={beats.aisleClear ? 'valid' : 'wheelchair'}
-                    icon={beats.aisleClear ? <CheckCircle2 size={14} aria-hidden="true" /> : <Accessibility size={14} aria-hidden="true" />}
+                    icon={
+                      beats.aisleClear ? (
+                        <CheckCircle2 size={14} aria-hidden="true" />
+                      ) : (
+                        <Accessibility size={14} aria-hidden="true" />
+                      )
+                    }
                     label={
                       beats.aisleClear
                         ? 'Rule learned: Clear aisles'
@@ -490,8 +568,8 @@ export function LandingPage() {
                   <p className="story-beat__desc">
                     Six aisle-adjacent tables carry explicit accessibility metadata along
                     the central lane. The solver enforces both{' '}
-                    <code>WHEELCHAIR_ACCESS</code> and <code>AISLE_OBSTRUCTION</code> checks
-                    so Farah always has a clear path from the entrance.
+                    <code>WHEELCHAIR_ACCESS</code> and <code>AISLE_OBSTRUCTION</code>{' '}
+                    checks so Farah always has a clear path from the entrance.
                   </p>
                   <div className="story-beat__actions">
                     <Button
@@ -509,12 +587,17 @@ export function LandingPage() {
                   </div>
                 </div>
 
-                <Card tone={beats.aisleClear ? 'warm' : 'cold'} className="story-beat__scene">
-                  <div className="story-scene__stage">
+                <div
+                  className={cn(
+                    'story-scene',
+                    beats.aisleClear ? 'story-scene--warm' : 'story-scene--cold',
+                  )}
+                >
+                  <div className="story-scene__split">
                     <CharacterFigure
                       characterId="farah"
                       expression={beats.aisleClear ? 'happy' : 'worried'}
-                      size="md"
+                      size="lg"
                       showExpressionBadge
                       dialogue={
                         beats.aisleClear
@@ -522,18 +605,33 @@ export function LandingPage() {
                           : 'Extra chairs are jutting into the central accessibility lane.'
                       }
                     />
-                    <div className="story-scene__readout">
-                      <StatusChip
-                        variant={beats.aisleClear ? 'valid' : 'violation'}
-                        label={
+                    <div className="story-route-diagram" aria-hidden="true">
+                      <span className="story-route-diagram__node">Table T4 (Accessible)</span>
+                      <div
+                        className={cn(
+                          'story-route-diagram__lane',
                           beats.aisleClear
-                            ? 'Accessible Table T4 · Central Aisle Clear'
-                            : 'AISLE_OBSTRUCTION · Route blocked at central lane'
-                        }
-                      />
+                            ? 'story-route-diagram__lane--clear'
+                            : 'story-route-diagram__lane--blocked',
+                        )}
+                      >
+                        {beats.aisleClear ? 'Clear Aisle Route ✓' : 'Blocked Chair ✕'}
+                      </div>
+                      <span className="story-route-diagram__node">Hall Entrance</span>
                     </div>
                   </div>
-                </Card>
+
+                  <div className="story-scene__footer">
+                    <StatusChip
+                      variant={beats.aisleClear ? 'valid' : 'violation'}
+                      label={
+                        beats.aisleClear
+                          ? 'Accessible Table T4 · Central Aisle Clear'
+                          : 'AISLE_OBSTRUCTION · Route blocked at central lane'
+                      }
+                    />
+                  </div>
+                </div>
               </motion.article>
 
               {/* BEAT 4: THE LATE SHARMAS */}
@@ -542,13 +640,19 @@ export function LandingPage() {
                 className="story-beat"
                 initial={{ opacity: 0, y: 24 }}
                 whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true, amount: 0.25 }}
+                viewport={{ once: true, amount: 0.2 }}
                 transition={{ duration: motionDurationSec.medium, ease: motionEase.out }}
               >
                 <div className="story-beat__copy">
                   <StatusChip
                     variant={beats.sharmasRepaired ? 'valid' : 'late'}
-                    icon={beats.sharmasRepaired ? <CheckCircle2 size={14} aria-hidden="true" /> : <UserPlus size={14} aria-hidden="true" />}
+                    icon={
+                      beats.sharmasRepaired ? (
+                        <CheckCircle2 size={14} aria-hidden="true" />
+                      ) : (
+                        <UserPlus size={14} aria-hidden="true" />
+                      )
+                    }
                     label={
                       beats.sharmasRepaired
                         ? 'Rule learned: Minimal-move repair'
@@ -560,10 +664,10 @@ export function LandingPage() {
                   </h3>
                   <p className="story-beat__desc">
                     Instead of scrambling 400 seated guests, ShaadiSim&apos;s AWS Step
-                    Functions Late RSVP workflow computes three genuinely distinct
+                    Functions Late RSVP workflow compares three genuinely distinct
                     minimal-move strategies (<strong>Direct Insertion</strong>,{' '}
                     <strong>Minimal Swap</strong>, <strong>Local Table Reshuffle</strong>),
-                    lets you preview on the Hall canvas, and commits an immutable new version.
+                    previews changes on the canvas, and commits an immutable new version.
                   </p>
                   <div className="story-beat__actions">
                     <Button
@@ -584,12 +688,12 @@ export function LandingPage() {
                   </div>
                 </div>
 
-                <Card tone="warm" className="story-beat__scene">
-                  <div className="story-scene__stage">
+                <div className="story-scene story-scene--warm">
+                  <div className="story-scene__split">
                     <CharacterFigure
                       characterId="late-sharmas"
                       expression={beats.sharmasRepaired ? 'happy' : 'worried'}
-                      size="md"
+                      size="lg"
                       showExpressionBadge
                       dialogue={
                         beats.sharmasRepaired
@@ -597,33 +701,54 @@ export function LandingPage() {
                           : 'Sorry we forgot to RSVP! Is there room for our family?'
                       }
                     />
-                    <div className="story-scene__readout">
-                      <StatusChip
-                        variant={beats.sharmasRepaired ? 'valid' : 'late'}
-                        label={
-                          beats.sharmasRepaired
-                            ? 'Plan v2 committed · Direct / Swap / Reshuffle ranked'
-                            : 'Waiting at doorway · Plan v1 untouched until confirmed'
-                        }
-                      />
+                    <div className="story-repair-cards" aria-hidden="true">
+                      <div className={cn('story-mini-opt', beats.sharmasRepaired && 'story-mini-opt--active')}>
+                        <strong>A · Direct Insertion</strong>
+                        <span>0 moved · Open seats</span>
+                      </div>
+                      <div className={cn('story-mini-opt', beats.sharmasRepaired && 'story-mini-opt--active')}>
+                        <strong>B · Minimal Swap</strong>
+                        <span>1 moved · Family reunion</span>
+                      </div>
+                      <div className="story-mini-opt">
+                        <strong>C · Local Reshuffle</strong>
+                        <span>2 moved · Full consolidation</span>
+                      </div>
                     </div>
                   </div>
-                </Card>
+
+                  <div className="story-scene__footer">
+                    <StatusChip
+                      variant={beats.sharmasRepaired ? 'valid' : 'late'}
+                      label={
+                        beats.sharmasRepaired
+                          ? 'Plan v2 committed · Direct / Swap / Reshuffle ranked'
+                          : 'Waiting at doorway · Plan v1 untouched until confirmed'
+                      }
+                    />
+                  </div>
+                </div>
               </motion.article>
 
-              {/* BEAT 5: CHINTU CHAOS TEASER */}
+              {/* BEAT 5: CHINTU CHAOS TEASER (DARK CONTROL ROOM PREVIEW) */}
               <motion.article
                 id="beat-chintu"
-                className="story-beat"
+                className="story-beat story-beat--night"
                 initial={{ opacity: 0, y: 24 }}
                 whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true, amount: 0.25 }}
+                viewport={{ once: true, amount: 0.2 }}
                 transition={{ duration: motionDurationSec.medium, ease: motionEase.out }}
               >
                 <div className="story-beat__copy">
                   <StatusChip
                     variant={beats.chintuRehearsed ? 'valid' : 'cold'}
-                    icon={beats.chintuRehearsed ? <CheckCircle2 size={14} aria-hidden="true" /> : <Zap size={14} aria-hidden="true" />}
+                    icon={
+                      beats.chintuRehearsed ? (
+                        <CheckCircle2 size={14} aria-hidden="true" />
+                      ) : (
+                        <Zap size={14} aria-hidden="true" />
+                      )
+                    }
                     label={
                       beats.chintuRehearsed
                         ? 'Rule learned: Chaos rehearsal'
@@ -636,7 +761,7 @@ export function LandingPage() {
                   <p className="story-beat__desc">
                     What if a heater trips while the baraat props the door open and a table
                     suffers a catering spill? Rehearse 8 deterministic chaos scenarios in
-                    our isolated dark Control Room without risking your real seating plan.
+                    our isolated dark Control Room without touching your real seating plan.
                   </p>
                   <div className="story-beat__actions">
                     <Button
@@ -665,12 +790,12 @@ export function LandingPage() {
                   </div>
                 </div>
 
-                <Card tone="cold" className="story-beat__scene">
-                  <div className="story-scene__stage">
+                <div className="story-scene story-scene--night" data-theme="night">
+                  <div className="story-scene__center">
                     <CharacterFigure
                       characterId="chintu"
                       expression={beats.chintuRehearsed ? 'happy' : 'worried'}
-                      size="md"
+                      size="lg"
                       showExpressionBadge
                       dialogue={
                         beats.chintuRehearsed
@@ -678,18 +803,18 @@ export function LandingPage() {
                           : 'Oops! I propped the door open AND unplugged heater H1!'
                       }
                     />
-                    <div className="story-scene__readout">
-                      <StatusChip
-                        variant={beats.chintuRehearsed ? 'valid' : 'cold'}
-                        label={
-                          beats.chintuRehearsed
-                            ? 'Isolated Sandbox · Deterministic Seeded Recovery'
-                            : 'Heater Trip + Draught Surge Ready to Rehearse'
-                        }
-                      />
-                    </div>
                   </div>
-                </Card>
+                  <div className="story-scene__footer">
+                    <StatusChip
+                      variant={beats.chintuRehearsed ? 'valid' : 'cold'}
+                      label={
+                        beats.chintuRehearsed
+                          ? 'Isolated Sandbox · Deterministic Seeded Recovery'
+                          : 'Heater H1: OFF · Door Draught: 100%'
+                      }
+                    />
+                  </div>
+                </div>
               </motion.article>
             </div>
           </div>
@@ -957,21 +1082,24 @@ export function LandingPage() {
         </section>
       </main>
 
-      <MeeraCoach
-        variant="floating"
-        expression={meeraCoachExpression}
-        message={meeraCoachMessage}
-        primaryAction={{
-          label: 'Open the Hall',
-          onClick: () => navigate('/hall'),
-        }}
-        menuActions={[
-          { label: 'Go to the Hall', onClick: () => navigate('/hall') },
-          { label: 'Open Demo Mode', onClick: () => navigate('/hall?demo=1') },
-          { label: 'Launch Chaos Simulator', onClick: () => navigate('/hall/sim') },
-          { label: 'View AWS Architecture', onClick: () => setArchitectureOpen(true) },
-        ]}
-      />
+      {/* Floating Meera coach appears cleanly once scrolled past Hero (never duplicates Hero Meera) */}
+      {showFloatingCoach && (
+        <MeeraCoach
+          variant="floating"
+          expression={meeraCoachExpression}
+          message={meeraCoachMessage}
+          primaryAction={{
+            label: 'Open the Hall',
+            onClick: () => navigate('/hall'),
+          }}
+          menuActions={[
+            { label: 'Go to the Hall', onClick: () => navigate('/hall') },
+            { label: 'Open Demo Mode', onClick: () => navigate('/hall?demo=1') },
+            { label: 'Launch Chaos Simulator', onClick: () => navigate('/hall/sim') },
+            { label: 'View AWS Architecture', onClick: () => setArchitectureOpen(true) },
+          ]}
+        />
+      )}
 
       <ArchitectureModal
         open={architectureOpen}

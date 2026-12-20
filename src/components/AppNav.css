@@ -13,7 +13,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-4);
+  gap: var(--space-3);
   padding-block: var(--space-2);
 }
 
@@ -27,6 +27,8 @@
   font-size: 1.35rem;
   font-weight: 800;
   letter-spacing: -0.02em;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .app-nav__brand-mark {
@@ -43,19 +45,21 @@
 .app-nav__links {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-1);
+  flex-shrink: 0;
 }
 
 .app-nav__link {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-2);
-  min-height: 44px;
+  gap: 6px;
+  min-height: 40px;
   padding: 0 var(--space-3);
   border-radius: var(--r-input);
   text-decoration: none;
   font-size: var(--t-small);
   font-weight: 600;
+  white-space: nowrap;
   color: var(--text-secondary);
   transition: background-color var(--d-micro) var(--ease-out),
     color var(--d-micro) var(--ease-out);
@@ -80,6 +84,8 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .app-nav__menu-btn {
@@ -111,15 +117,18 @@
 .app-nav__stepper {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-3);
   font-size: var(--t-micro);
   color: var(--text-secondary);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .app-nav__step {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  white-space: nowrap;
 }
 
 .app-nav__step-dot {
@@ -127,6 +136,7 @@
   height: 8px;
   border-radius: var(--r-pill);
   border: 1.5px solid var(--border-strong);
+  flex-shrink: 0;
 }
 
 .app-nav__step--active {
@@ -139,7 +149,7 @@
   border-color: var(--coral-700);
 }
 
-@media (max-width: 960px) {
+@media (max-width: 1180px) {
   .app-nav__stepper {
     display: none;
   }

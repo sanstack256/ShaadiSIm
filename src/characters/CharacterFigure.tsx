@@ -75,78 +75,85 @@ export function CharacterFigure({
       data-expression={expression}
       data-asset-status={showImage ? 'loaded' : 'fallback'}
     >
-      <AnimatePresence mode="wait" initial={false}>
-        <motion.div
-          key={`${characterId}-${expression}`}
-          className="character-figure__stage"
-          initial={{ opacity: 0, scale: 0.96 }}
-          animate={{ opacity: 1, scale: 1 }}
-          exit={{ opacity: 0, scale: 0.98 }}
-          transition={{
-            duration: motionDurationSec.micro,
-            ease: motionEase.out,
-          }}
-        >
-          {showImage ? (
-            <img
-              src={resolvedAsset.src ?? undefined}
-              alt={description}
-              className="character-figure__img"
-              loading={size === 'hero' ? 'eager' : 'lazy'}
-              onError={() => setImageFailed(true)}
-            />
-          ) : (
-            <div
-              role="img"
-              aria-label={description}
-              className={cn(
-                'character-figure__fallback',
-                `character-figure__fallback--${metadata.accentTone}`,
-              )}
-            >
-              <span
+      <div className="character-figure__frame">
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div
+            key={`${characterId}-${expression}`}
+            className="character-figure__stage"
+            initial={{ opacity: 0, scale: 0.96 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.98 }}
+            transition={{
+              duration: motionDurationSec.micro,
+              ease: motionEase.out,
+            }}
+          >
+            {showImage ? (
+              <img
+                src={resolvedAsset.src ?? undefined}
+                alt={description}
+                className="character-figure__img"
+                loading={size === 'hero' ? 'eager' : 'lazy'}
+                onError={() => setImageFailed(true)}
+              />
+            ) : (
+              <div
+                role="img"
+                aria-label={description}
                 className={cn(
-                  'character-figure__monogram',
-                  metadata.accentTone === 'cold' &&
-                    'character-figure__monogram--cold',
+                  'character-figure__fallback',
+                  `character-figure__fallback--${metadata.accentTone}`,
                 )}
-                aria-hidden="true"
               >
-                {metadata.initials}
-              </span>
-              {!isCompact && (
-                <>
-                  <span className="character-figure__name">
-                    {metadata.name}
-                  </span>
-                  <span
-                    className={cn(
-                      'character-figure__expression-pill',
-                      `character-figure__expression-pill--${expression}`,
-                    )}
-                  >
-                    <ExpressionIcon expression={expression} />
-                    <span>{EXPRESSION_LABELS[expression]}</span>
-                  </span>
-                  {(size === 'lg' || size === 'hero') && (
-                    <>
-                      <span className="character-figure__role">
-                        {metadata.role}
-                      </span>
-                      <span className="character-figure__slot-note">
-                        Illustration slot ready ({expression})
-                      </span>
-                    </>
+                <span
+                  className={cn(
+                    'character-figure__monogram',
+                    metadata.accentTone === 'cold' &&
+                      'character-figure__monogram--cold',
                   )}
-                </>
-              )}
-            </div>
-          )}
-        </motion.div>
-      </AnimatePresence>
+                  aria-hidden="true"
+                >
+                  {metadata.initials}
+                </span>
+                {!isCompact && (
+                  <>
+                    <span className="character-figure__name">
+                      {metadata.name}
+                    </span>
+                    <span
+                      className={cn(
+                        'character-figure__expression-pill',
+                        `character-figure__expression-pill--${expression}`,
+                      )}
+                    >
+                      <ExpressionIcon expression={expression} />
+                      <span>{EXPRESSION_LABELS[expression]}</span>
+                    </span>
+                    {(size === 'lg' || size === 'hero') && (
+                      <>
+                        <span className="character-figure__role">
+                          {metadata.role}
+                        </span>
+                        <span className="character-figure__slot-note">
+                          Illustration slot ready ({expression})
+                        </span>
+                      </>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+          </motion.div>
+        </AnimatePresence>
+      </div>
 
       {showExpressionBadge && showImage && (
-        <span className="character-figure__badge">
+        <span
+          className={cn(
+            'character-figure__badge',
+            `character-figure__badge--${expression}`,
+          )}
+        >
           <ExpressionIcon expression={expression} />
           <span>{EXPRESSION_LABELS[expression]}</span>
         </span>

@@ -1,39 +1,51 @@
 .character-figure {
   position: relative;
   display: inline-flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
+  gap: var(--space-2);
   flex-shrink: 0;
-  border-radius: var(--r-card);
-  overflow: hidden;
+  overflow: visible;
 }
 
-.character-figure--xs {
+.character-figure__frame {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--r-card);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.character-figure--xs .character-figure__frame {
   width: 40px;
   height: 40px;
   border-radius: var(--r-input);
 }
 
-.character-figure--sm {
+.character-figure--sm .character-figure__frame {
   width: 72px;
   height: 72px;
   border-radius: var(--r-button);
 }
 
-.character-figure--md {
-  width: 112px;
-  height: 112px;
+.character-figure--md .character-figure__frame {
+  width: 148px;
+  height: 196px;
 }
 
-.character-figure--lg {
-  width: 184px;
-  height: 220px;
+.character-figure--lg .character-figure__frame {
+  width: 196px;
+  height: 256px;
 }
 
-.character-figure--hero {
+.character-figure--hero .character-figure__frame {
   width: min(100%, 340px);
-  min-height: 360px;
+  height: 440px;
   border-radius: var(--r-panel);
+  overflow: visible;
 }
 
 .character-figure__stage {
@@ -50,12 +62,14 @@
   object-fit: contain;
   object-position: center bottom;
   display: block;
+  filter: drop-shadow(0 10px 22px rgba(43, 26, 28, 0.12));
 }
 
 .character-figure--xs .character-figure__img,
 .character-figure--sm .character-figure__img {
   object-fit: cover;
   object-position: center 12%;
+  filter: none;
 }
 
 /* Graceful missing-asset container: transparent-ready slot with accessible labels */
@@ -73,6 +87,7 @@
   border-radius: inherit;
   background-color: var(--bg-surface);
   color: var(--text-primary);
+  box-sizing: border-box;
 }
 
 .character-figure--xs .character-figure__fallback,
@@ -117,8 +132,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 44px;
-  height: 44px;
+  width: 48px;
+  height: 48px;
   border-radius: var(--r-pill);
   font-family: var(--font-display);
   font-weight: 700;
@@ -168,27 +183,34 @@
   max-width: 22ch;
 }
 
-.character-figure__expression-pill {
+.character-figure__expression-pill,
+.character-figure__badge {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-1);
-  padding: 2px var(--space-2);
+  gap: 5px;
+  padding: 3px 10px;
   border-radius: var(--r-pill);
   font-size: var(--t-micro);
   font-weight: 600;
   border: 1px solid var(--border-subtle);
-  background-color: var(--bg-subtle);
+  background-color: var(--bg-surface);
   color: var(--text-primary);
+  box-shadow: var(--sh-1);
+  white-space: nowrap;
 }
 
-.character-figure__expression-pill--happy {
+.character-figure__expression-pill--happy,
+.character-figure__badge--happy {
   background-color: var(--blush);
   color: var(--ink);
+  border-color: rgba(168, 54, 59, 0.28);
 }
 
-.character-figure__expression-pill--worried {
+.character-figure__expression-pill--worried,
+.character-figure__badge--worried {
   background-color: var(--ice);
   color: var(--ink);
+  border-color: rgba(6, 106, 112, 0.28);
 }
 
 .character-figure__slot-note {
@@ -197,32 +219,22 @@
   opacity: 0.85;
 }
 
-.character-figure__badge {
-  position: absolute;
-  bottom: var(--space-2);
-  right: var(--space-2);
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  padding: 2px var(--space-2);
-  border-radius: var(--r-chip);
-  font-size: var(--t-micro);
-  font-weight: 600;
-  background-color: var(--bg-surface);
-  color: var(--text-primary);
-  border: 1px solid var(--border-subtle);
-  box-shadow: var(--sh-1);
-}
-
 .character-figure__dialogue {
-  margin-top: var(--space-2);
-  padding: var(--space-2) var(--space-3);
+  margin: 0;
+  padding: var(--space-2) var(--space-4);
   border-radius: var(--r-card);
   background-color: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   color: var(--text-primary);
   font-size: var(--t-small);
-  line-height: 1.4;
+  line-height: 1.45;
   text-align: center;
   max-width: 30ch;
+  box-shadow: var(--sh-1);
+}
+
+@media (max-width: 640px) {
+  .character-figure--hero .character-figure__frame {
+    height: 340px;
+  }
 }

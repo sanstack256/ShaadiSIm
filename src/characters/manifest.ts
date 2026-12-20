@@ -147,7 +147,7 @@ export const CHARACTER_LIST: readonly CharacterDefinition[] = [
  * Composite sheets are intentionally ignored because only exact expression filenames match.
  */
 const discoveredCharacterAssets: Record<string, string> = import.meta.glob(
-  '../assets/characters/*/*.{webp,png}',
+  '../assets/characters/*/*.webp',
   {
     eager: true,
     import: 'default',

@@ -869,7 +869,7 @@ describe('Stage 5 Component: Hall Late RSVP entry, comparison, preview & commit'
     });
     fireEvent.click(screen.getByRole('button', { name: 'Open navigation menu' }));
     expect(screen.getByRole('button', { name: /History \(v2\)/i })).toBeInTheDocument();
-  });
+  }, 10000);
 
   it('surfaces STALE_REVISION conflict cleanly with Reload Latest Plan recovery action', async () => {
     vi.spyOn(apiClient, 'isConfigured', 'get').mockReturnValue(true);

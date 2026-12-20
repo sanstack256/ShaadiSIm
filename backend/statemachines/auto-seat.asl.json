@@ -1,5 +1,5 @@
 {
-  "Comment": "ShaadiSim Auto-Seat Standard Workflow: Validate -> Solve -> Evaluate -> Atomic Persist",
+  "Comment": "ShaadiSim Auto-Seat Standard Workflow: Validate -> Parallel Multi-Seed Map Solve -> Evaluate & Rank -> Atomic Persist",
   "StartAt": "ValidateWeddingInput",
   "States": {
     "ValidateWeddingInput": {
@@ -49,32 +49,57 @@
         {
           "Variable": "$.validation.feasible",
           "BooleanEquals": true,
-          "Next": "SolveSeating"
+          "Next": "SolveCandidatesInParallel"
         }
       ],
       "Default": "PersistInfeasible"
     },
-    "SolveSeating": {
-      "Type": "Task",
-      "Resource": "${WfSolveSeatingFunctionArn}",
-      "TimeoutSeconds": 30,
-      "ResultPath": "$.solve",
-      "Retry": [
-        {
-          "ErrorEquals": [
-            "Lambda.ServiceException",
-            "Lambda.AWSLambdaException",
-            "Lambda.SdkClientException",
-            "Lambda.TooManyRequestsException",
-            "States.Timeout"
-          ],
-          "IntervalSeconds": 2,
-          "MaxAttempts": 2,
-          "BackoffRate": 2.0,
-          "MaxDelaySeconds": 15,
-          "JitterStrategy": "FULL"
+    "SolveCandidatesInParallel": {
+      "Type": "Map",
+      "ItemsPath": "$.validation.candidateSeeds",
+      "MaxConcurrency": 3,
+      "ItemSelector": {
+        "weddingId.$": "$.weddingId",
+        "ownerId.$": "$.ownerId",
+        "executionId.$": "$.executionId",
+        "workflowType.$": "$.workflowType",
+        "expectedBaseVersion.$": "$.expectedBaseVersion",
+        "expectedWeddingRevision.$": "$.expectedWeddingRevision",
+        "seed.$": "$.seed",
+        "candidateSeed.$": "$$.Map.Item.Value",
+        "atHour.$": "$.atHour"
+      },
+      "ItemProcessor": {
+        "ProcessorConfig": {
+          "Mode": "INLINE"
+        },
+        "StartAt": "SolveCandidateSeed",
+        "States": {
+          "SolveCandidateSeed": {
+            "Type": "Task",
+            "Resource": "${WfSolveSeatingFunctionArn}",
+            "TimeoutSeconds": 30,
+            "Retry": [
+              {
+                "ErrorEquals": [
+                  "Lambda.ServiceException",
+                  "Lambda.AWSLambdaException",
+                  "Lambda.SdkClientException",
+                  "Lambda.TooManyRequestsException",
+                  "States.Timeout"
+                ],
+                "IntervalSeconds": 2,
+                "MaxAttempts": 2,
+                "BackoffRate": 2.0,
+                "MaxDelaySeconds": 15,
+                "JitterStrategy": "FULL"
+              }
+            ],
+            "End": true
+          }
         }
-      ],
+      },
+      "ResultPath": "$.candidates",
       "Catch": [
         {
           "ErrorEquals": ["States.ALL"],
@@ -82,12 +107,23 @@
           "Next": "PersistExecutionError"
         }
       ],
-      "Next": "EvaluatePlan"
+      "Next": "EvaluateAndRankCandidates"
     },
-    "EvaluatePlan": {
+    "EvaluateAndRankCandidates": {
       "Type": "Task",
       "Resource": "${WfEvaluatePlanFunctionArn}",
       "TimeoutSeconds": 15,
+      "Parameters": {
+        "weddingId.$": "$.weddingId",
+        "ownerId.$": "$.ownerId",
+        "executionId.$": "$.executionId",
+        "workflowType.$": "$.workflowType",
+        "expectedBaseVersion.$": "$.expectedBaseVersion",
+        "expectedWeddingRevision.$": "$.expectedWeddingRevision",
+        "seed.$": "$.seed",
+        "atHour.$": "$.atHour",
+        "candidates.$": "$.candidates"
+      },
       "ResultPath": "$.evaluation",
       "Retry": [
         {

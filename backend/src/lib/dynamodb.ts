@@ -115,8 +115,10 @@ export function idempSk(idempotencyKey: string): string {
   return `IDEMP#${idempotencyKey}`;
 }
 
-export function candidateSk(executionId: string): string {
-  return `CANDIDATE#${executionId}`;
+export function candidateSk(executionId: string, candidateKey?: string): string {
+  return candidateKey
+    ? `CANDIDATE#${executionId}#${candidateKey}`
+    : `CANDIDATE#${executionId}`;
 }
 
 export function evalSk(executionId: string): string {
@@ -474,14 +476,18 @@ export class ShaadiSimRepository {
     }
   }
 
-  async putStagingCandidate(item: Omit<StagingCandidateItem, 'PK' | 'SK' | 'expiresAt'>, weddingId: string): Promise<void> {
+  async putStagingCandidate(
+    item: Omit<StagingCandidateItem, 'PK' | 'SK' | 'expiresAt'>,
+    weddingId: string,
+    candidateKey?: string,
+  ): Promise<void> {
     await this.docClient.send(
       new PutCommand({
         TableName: this.tableName,
         Item: {
           ...item,
           PK: weddingPk(weddingId),
-          SK: candidateSk(item.executionId),
+          SK: candidateSk(item.executionId, candidateKey),
           expiresAt: ttlHoursFromNow(24),
         } satisfies StagingCandidateItem,
       }),
@@ -491,11 +497,15 @@ export class ShaadiSimRepository {
   async getStagingCandidate(
     weddingId: string,
     executionId: string,
+    candidateKey?: string,
   ): Promise<StagingCandidateItem | null> {
     const res = await this.docClient.send(
       new GetCommand({
         TableName: this.tableName,
-        Key: { PK: weddingPk(weddingId), SK: candidateSk(executionId) },
+        Key: {
+          PK: weddingPk(weddingId),
+          SK: candidateSk(executionId, candidateKey),
+        },
         ConsistentRead: true,
       }),
     );

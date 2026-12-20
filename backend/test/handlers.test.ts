@@ -8,7 +8,7 @@ import type {
 } from 'aws-lambda';
 import { describe, expect, it, vi } from 'vitest';
 import type { Guest, HallZone, SeatingTable } from '../../shared/domain/types';
-import { solveSeating } from '../../shared/solver';
+import { solveMultiSeed, solveSeating } from '../../shared/solver';
 import { createApiAuthorizerHandler } from '../src/handlers/api-authorizer';
 import { createApiHealthHandler } from '../src/handlers/api-health';
 import { createApiPlansHandler } from '../src/handlers/api-plans';
@@ -528,13 +528,22 @@ describe('Wedding isolation, OCC, 2-phase workflow dispatch, and end-to-end Auto
 
     const valOut = await validateFn({ ...pointer, mode: 'AUTO_SEAT' });
     expect(valOut.feasible).toBe(true);
+    expect(valOut.candidateSeeds).toEqual([2026, 2127, 2228]);
 
-    const solveOut = await solveFn(pointer);
-    expect(solveOut.feasible).toBe(true);
+    // Execute all 3 parallel Map branches concurrently and rank via WfEvaluatePlanFunction
+    const parallelCandidates = await Promise.all(
+      valOut.candidateSeeds.map((candidateSeed) =>
+        solveFn({ ...pointer, candidateSeed }),
+      ),
+    );
+    expect(parallelCandidates).toHaveLength(3);
+    expect(parallelCandidates.every((c) => c.feasible && c.candidateStored)).toBe(true);
 
-    const evalOut = await evalFn({ ...pointer, solve: solveOut });
+    const evalOut = await evalFn({ ...pointer, candidates: parallelCandidates });
     expect(evalOut.valid).toBe(true);
     expect(evalOut.hardViolationCount).toBe(0);
+    expect(evalOut.candidateCount).toBe(3);
+    expect(evalOut.feasibleCandidateCount).toBe(3);
 
     const commitOut = await persistFn({ ...pointer, action: 'COMMIT_PLAN' });
     expect(commitOut).toMatchObject({ committed: true, planVersion: 1, idempotentReplay: false });
@@ -543,10 +552,11 @@ describe('Wedding isolation, OCC, 2-phase workflow dispatch, and end-to-end Auto
     const retryCommitOut = await persistFn({ ...pointer, action: 'COMMIT_PLAN' });
     expect(retryCommitOut).toMatchObject({ committed: true, planVersion: 1, idempotentReplay: true });
 
-    // Verify byte-parity between direct local shared/solver and Lambda persisted plan!
-    const localDirect = solveSeating(guests, tables, zones, 2026, 20, 1);
+    // Verify byte-parity between direct local shared/solver solveMultiSeed and Lambda persisted plan!
+    const localMulti = solveMultiSeed(guests, tables, zones, [...valOut.candidateSeeds], 20, 1);
     const persistedV1 = await repo.getPlanVersion('sharma-verma', 1);
-    expect(persistedV1?.plan).toEqual(localDirect.plan);
+    expect(persistedV1?.plan).toEqual(localMulti.bestCandidate?.plan);
+    void solveSeating;
 
     // 6. Execute Late RSVP workflow and verify atomic version increment + diff persistence
     const lateStartRes = await workflowsHandler(
@@ -862,16 +872,40 @@ describe('Wedding isolation, OCC, 2-phase workflow dispatch, and end-to-end Auto
         StartAt: string;
         States: Record<
           string,
-          { Type: string; Resource?: string; Default?: string; Next?: string }
+          {
+            Type: string;
+            Resource?: string;
+            Default?: string;
+            Next?: string;
+            ItemProcessor?: {
+              StartAt: string;
+              States: Record<string, { Type: string; Resource?: string }>;
+            };
+          }
         >;
       };
 
       expect(asl.States[asl.StartAt]).toBeDefined();
       expect(Object.keys(asl.States)).toHaveLength(13);
 
+      if (file === 'auto-seat.asl.json') {
+        const mapState = asl.States['SolveCandidatesInParallel'];
+        expect(mapState?.Type).toBe('Map');
+        expect(mapState?.ItemProcessor?.States['SolveCandidateSeed']?.Resource).toBe(
+          '${WfSolveSeatingFunctionArn}',
+        );
+      }
+
       for (const [stateName, state] of Object.entries(asl.States)) {
         if (state.Type === 'Task') {
           expect(allowedPlaceholders.has(state.Resource ?? '')).toBe(true);
+        }
+        if (state.Type === 'Map' && state.ItemProcessor) {
+          for (const sub of Object.values(state.ItemProcessor.States)) {
+            if (sub.Type === 'Task') {
+              expect(allowedPlaceholders.has(sub.Resource ?? '')).toBe(true);
+            }
+          }
         }
         if (state.Type === 'Choice') {
           expect(state.Default, `${file}:${stateName} missing Default`).toBeDefined();

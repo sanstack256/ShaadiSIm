@@ -46,3 +46,11 @@
     - Replaced duplicate seeded minimal-move passes with distinct algorithms: zero-move direct open-seat insertion (proven minimum when feasible), 1-hop/2-hop minimal swap, and family-consolidating local neighbourhood reshuffle (freezing untouched tables), plus a clearly labeled `bounded_rebalance` fallback.
 15. **Non-double-counted `harmony` subscore & hard-violation score cap:**
     - `harmony` evaluates soft `keepClose` co-location on non-contradictory pairs (multiplied by `keepApartRate`), and any plan with `hardViolationCount > 0` is marked `status: 'invalid'` with `score <= 49` so hard violations are never masked by soft preference scores.
+
+## Stage 4: Parallel Step Functions Map & Real AWS Integration Prep (2026-12-20)
+
+16. **Parallel multi-seed `Map` state in `auto-seat.asl.json` without adding extra Lambdas:**
+    - Upgraded `ShaadiSim-${Stage}-AutoSeat` to fan out 3 deterministic candidate seeds (`[seed, seed + 101, seed + 202]`) in parallel via an inline Step Functions `Map` state (`SolveCandidatesInParallel`, `MaxConcurrency: 3`).
+    - Each branch writes its candidate plan to an isolated seed-scoped staging item (`CANDIDATE#<executionId>#<seed>`) in DynamoDB to stay well below the 256 KiB Step Functions payload cap; `WfEvaluatePlanFunction` deterministically ranks all parallel candidates using the Stage 3 tie-breaking rule, independently validates the winner, and promotes it for atomic `TransactWriteItems` commit.
+17. **Real AWS Auto-seat UI states in `HallPage.tsx` (zero mocked responses):**
+    - Connected the bottom dock Auto-seat action directly to `apiClient` (`ensureSession` → `saveWedding` → `startAutoSeat` with `Idempotency-Key` → live polling `getExecution` → reload persisted plan via `getLatestPlan`), displaying real `submitting` / `running` / `succeeded` / `failed` states and preventing duplicate submissions while in-flight. Remains honestly disabled when `VITE_API_BASE_URL` is unset.

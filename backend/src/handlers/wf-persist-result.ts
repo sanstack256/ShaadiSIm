@@ -41,6 +41,7 @@ export interface PersistResultOutput {
 
 export function createWfPersistResultHandler(getRepo: () => ShaadiSimRepository) {
   return async (input: PersistResultInput): Promise<PersistResultOutput> => {
+    const startedAt = Date.now();
     const repo = getRepo();
 
     if (input.action === 'COMMIT_PLAN') {
@@ -89,12 +90,35 @@ export function createWfPersistResultHandler(getRepo: () => ShaadiSimRepository)
       });
 
       if (!committed.committed) {
+        console.info(
+          JSON.stringify({
+            event: 'WF_PERSIST_RESULT',
+            action: 'COMMIT_PLAN',
+            weddingId: input.weddingId,
+            executionId: input.executionId,
+            persistenceOutcome: 'CONFLICT',
+            failureCategory: 'STALE_BASE_VERSION',
+            durationMs: Date.now() - startedAt,
+          }),
+        );
         return {
           action: 'COMMIT_PLAN',
           committed: false,
           conflict: true,
         };
       }
+
+      console.info(
+        JSON.stringify({
+          event: 'WF_PERSIST_RESULT',
+          action: 'COMMIT_PLAN',
+          weddingId: input.weddingId,
+          executionId: input.executionId,
+          persistenceOutcome: committed.idempotentReplay ? 'IDEMPOTENT_REPLAY' : 'COMMITTED',
+          planVersion: committed.planVersion,
+          durationMs: Date.now() - startedAt,
+        }),
+      );
 
       return {
         action: 'COMMIT_PLAN',
@@ -128,6 +152,18 @@ export function createWfPersistResultHandler(getRepo: () => ShaadiSimRepository)
         violations: evalItem?.evaluation.violations,
       });
 
+      console.info(
+        JSON.stringify({
+          event: 'WF_PERSIST_RESULT',
+          action: 'RECORD_INFEASIBLE',
+          weddingId: input.weddingId,
+          executionId: input.executionId,
+          persistenceOutcome: 'RECORDED_INFEASIBLE',
+          failureCategory: 'INFEASIBLE',
+          durationMs: Date.now() - startedAt,
+        }),
+      );
+
       return {
         action: 'RECORD_INFEASIBLE',
         committed: false,
@@ -146,6 +182,19 @@ export function createWfPersistResultHandler(getRepo: () => ShaadiSimRepository)
       failureCategory: 'SYSTEM_ERROR',
       error: sanitized,
     });
+
+    console.info(
+      JSON.stringify({
+        event: 'WF_PERSIST_RESULT',
+        action: 'RECORD_ERROR',
+        weddingId: input.weddingId,
+        executionId: input.executionId,
+        persistenceOutcome: 'RECORDED_ERROR',
+        failureCategory: 'SYSTEM_ERROR',
+        errorCode: errCode,
+        durationMs: Date.now() - startedAt,
+      }),
+    );
 
     return {
       action: 'RECORD_ERROR',

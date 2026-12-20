@@ -3,6 +3,7 @@ import {
   useEffect,
   useMemo,
   useReducer,
+  useRef,
   useState,
 } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -25,6 +26,7 @@ import {
 import type { CharacterExpression, Guest } from '../domain/types';
 import { buildSymmetricKeepApartMap, evaluatePlan } from '../../shared/solver';
 import { appEnv } from '../config/env';
+import { ApiClientError, apiClient } from '../api/client';
 import { CharacterFigure } from '../characters';
 import {
   AppNav,
@@ -69,6 +71,21 @@ interface HallFeedback {
   readonly expression: CharacterExpression;
   readonly message: string;
   readonly succeeded: boolean;
+}
+
+interface AwsWorkflowUiState {
+  readonly status: 'idle' | 'submitting' | 'running' | 'succeeded' | 'failed';
+  readonly executionId?: string;
+  readonly currentStep?: string;
+  readonly planVersion?: number;
+  readonly message?: string;
+}
+
+function createIdempotencyKey(prefix: string): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `${prefix}_${crypto.randomUUID().replace(/-/g, '')}`;
+  }
+  return `${prefix}_${Date.now()}_${Math.floor(Math.random() * 1e9)}`;
 }
 
 export function HallPage() {
@@ -132,6 +149,13 @@ export function HallPage() {
       'Drag any guest to a table, or press M to seat them via keyboard. Every move is checked against the live solver.',
     succeeded: false,
   });
+
+  // Authoritative AWS Step Functions Auto-seat workflow state (never mocked)
+  const [awsWorkflow, setAwsWorkflow] = useState<AwsWorkflowUiState>({
+    status: 'idle',
+  });
+  const awsWeddingRef = useRef<{ weddingId: string; revision: number } | null>(null);
+  const awsInFlightRef = useRef(false);
 
   // Authoritative local evaluation using shared/solver/evaluate.ts
   const evaluation = useMemo(
@@ -390,6 +414,158 @@ export function HallPage() {
       `Highlighted rule: ${rule.name}. ${rule.summary}`,
     );
   }, []);
+
+  const handleRunAwsAutoSeat = useCallback(async () => {
+    if (!appEnv.isApiConfigured || awsInFlightRef.current) {
+      return;
+    }
+
+    awsInFlightRef.current = true;
+    setAwsWorkflow({
+      status: 'submitting',
+      currentStep: 'SAVING_WEDDING_AND_DISPATCHING',
+      message: 'Authenticating planner session and saving wedding roster to DynamoDB…',
+    });
+
+    try {
+      await apiClient.ensureSession();
+
+      if (!awsWeddingRef.current) {
+        const suffix =
+          typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+            ? crypto.randomUUID().slice(0, 8)
+            : String(Date.now()).slice(-8);
+        awsWeddingRef.current = {
+          weddingId: `sharma-verma-${suffix}`,
+          revision: 0,
+        };
+      }
+
+      const { weddingId, revision } = awsWeddingRef.current;
+      const saved = await apiClient.saveWedding(weddingId, {
+        name: fixture.fixtureLabel,
+        expectedRevision: revision,
+        tables: fixture.tables,
+        zones: fixture.zones,
+        guests: fixture.guests,
+      });
+      awsWeddingRef.current = {
+        weddingId: saved.weddingId,
+        revision: saved.weddingRevision,
+      };
+
+      const idempotencyKey = createIdempotencyKey('autoseat');
+      const started = await apiClient.startAutoSeat(
+        weddingId,
+        { seed: fixture.seed, atHour },
+        idempotencyKey,
+      );
+
+      setAwsWorkflow({
+        status: 'running',
+        executionId: started.executionId,
+        currentStep: 'STARTING_STEP_FUNCTIONS',
+        message: `AWS Step Functions execution ${started.executionId} running parallel solver candidates…`,
+      });
+
+      let terminal = await apiClient.getExecution(weddingId, started.executionId);
+      const maxPolls = 60;
+      for (let i = 0; i < maxPolls; i += 1) {
+        if (
+          terminal.status === 'SUCCEEDED' ||
+          terminal.status === 'FAILED' ||
+          terminal.status === 'CONFLICT'
+        ) {
+          break;
+        }
+        setAwsWorkflow({
+          status: 'running',
+          executionId: terminal.executionId,
+          currentStep: terminal.currentStep,
+          message: `Step Functions stage: ${terminal.currentStep} (${terminal.executionId})`,
+        });
+        await new Promise((resolve) => setTimeout(resolve, 600));
+        terminal = await apiClient.getExecution(weddingId, started.executionId);
+      }
+
+      if (terminal.status === 'SUCCEEDED') {
+        // Refresh directly from persisted DynamoDB plan version
+        const persisted = await apiClient.getLatestPlan(weddingId);
+        dispatchHistory({ type: 'COMMIT', nextPlan: persisted.plan });
+        const summary = `AWS Auto-seat succeeded (v${persisted.plan.version}, score ${persisted.evaluation.score}/100, exec ${terminal.executionId}).`;
+        setAwsWorkflow({
+          status: 'succeeded',
+          executionId: terminal.executionId,
+          currentStep: 'SUCCEEDED',
+          planVersion: persisted.plan.version,
+          message: summary,
+        });
+        setFeedback({
+          expression: 'happy',
+          message: summary,
+          succeeded: true,
+        });
+        setLiveAnnouncement(summary);
+        notify({
+          title: 'AWS Auto-seat plan persisted',
+          description: summary,
+          tone: 'success',
+          characterId: 'meera',
+        });
+        return;
+      }
+
+      const diagMessage =
+        terminal.diagnostics?.[0] ??
+        terminal.error ??
+        `Workflow ended with status ${terminal.status}.`;
+      setAwsWorkflow({
+        status: 'failed',
+        executionId: terminal.executionId,
+        currentStep: terminal.currentStep,
+        message: diagMessage,
+      });
+      setFeedback({
+        expression: 'worried',
+        message: `AWS Auto-seat ${terminal.status.toLowerCase()}: ${diagMessage}`,
+        succeeded: false,
+      });
+      setLiveAnnouncement(`AWS Auto-seat failed: ${diagMessage}`);
+      notify({
+        title: `AWS Auto-seat ${terminal.status}`,
+        description: diagMessage,
+        tone: 'warning',
+        characterId: 'gupta-ji',
+      });
+    } catch (error) {
+      const errMsg =
+        error instanceof ApiClientError
+          ? error.status === 401 || error.status === 403
+            ? `Authorization error (${error.status}): ${error.message}`
+            : error.message
+          : error instanceof Error
+            ? error.message
+            : 'Unexpected error communicating with AWS backend.';
+      setAwsWorkflow({
+        status: 'failed',
+        message: errMsg,
+      });
+      setFeedback({
+        expression: 'worried',
+        message: errMsg,
+        succeeded: false,
+      });
+      setLiveAnnouncement(`AWS Auto-seat error: ${errMsg}`);
+      notify({
+        title: 'AWS Auto-seat failed',
+        description: errMsg,
+        tone: 'warning',
+        characterId: 'gupta-ji',
+      });
+    } finally {
+      awsInFlightRef.current = false;
+    }
+  }, [atHour, fixture, notify]);
 
   const toggleDemoMode = useCallback(() => {
     if (isDemoMode) {
@@ -653,6 +829,55 @@ export function HallPage() {
             dadiGuestId={fixture.signatureGuestIds.kamlaDadi}
           />
 
+          {/* Real AWS Workflow Execution Status Strip (shown only when an AWS execution runs) */}
+          {awsWorkflow.status !== 'idle' && (
+            <div
+              className="hall-banner"
+              role="status"
+              aria-live="polite"
+              aria-label="AWS Auto-seat execution status"
+            >
+              <div className="hall-banner__left">
+                <CharacterFigure
+                  characterId={awsWorkflow.status === 'succeeded' ? 'meera' : 'gupta-ji'}
+                  expression={
+                    awsWorkflow.status === 'succeeded'
+                      ? 'happy'
+                      : awsWorkflow.status === 'failed'
+                        ? 'worried'
+                        : 'neutral'
+                  }
+                  size="xs"
+                  alt="Workflow execution status guide"
+                />
+                <StatusChip
+                  variant={
+                    awsWorkflow.status === 'succeeded'
+                      ? 'valid'
+                      : awsWorkflow.status === 'failed'
+                        ? 'violation'
+                        : 'info'
+                  }
+                  label={
+                    awsWorkflow.status === 'submitting'
+                      ? 'AWS: Submitting'
+                      : awsWorkflow.status === 'running'
+                        ? `AWS: Running (${awsWorkflow.currentStep ?? 'STEP_FUNCTIONS'})`
+                        : awsWorkflow.status === 'succeeded'
+                          ? `AWS: Succeeded (v${awsWorkflow.planVersion ?? '?'})`
+                          : 'AWS: Failed'
+                  }
+                />
+                <span className="hall-banner__summary">{awsWorkflow.message}</span>
+              </div>
+              {awsWorkflow.executionId && (
+                <code style={{ fontSize: 'var(--t-micro)' }}>
+                  {awsWorkflow.executionId}
+                </code>
+              )}
+            </div>
+          )}
+
           {/* Bottom action dock */}
           <section className="hall-dock" aria-label="Hall action dock">
             <div className="hall-dock__group">
@@ -700,21 +925,41 @@ export function HallPage() {
             </div>
 
             <div className="hall-dock__group">
-              {/* Stage 3 AWS Step Functions integration points — explicitly disabled, never faked */}
-              <Tooltip content="Reserved for Stage 3: runs authoritative Auto-seat via AWS Step Functions & Lambda.">
+              {/* Authoritative AWS Step Functions Auto-seat (enabled only when VITE_API_BASE_URL is configured) */}
+              <Tooltip
+                content={
+                  appEnv.isApiConfigured
+                    ? 'Runs authoritative multi-seed Auto-seat via AWS Step Functions, Lambda, and DynamoDB.'
+                    : 'Set VITE_API_BASE_URL after deploying the AWS SAM backend to run real Step Functions Auto-seat.'
+                }
+              >
                 <span>
                   <Button
                     variant="primary"
                     size="sm"
-                    disabled
+                    disabled={
+                      !appEnv.isApiConfigured ||
+                      awsWorkflow.status === 'submitting' ||
+                      awsWorkflow.status === 'running'
+                    }
+                    loading={
+                      awsWorkflow.status === 'submitting' ||
+                      awsWorkflow.status === 'running'
+                    }
+                    loadingLabel="Running AWS Auto-seat"
                     leftIcon={<Sparkles size={15} aria-hidden="true" />}
+                    onClick={() => {
+                      void handleRunAwsAutoSeat();
+                    }}
                   >
-                    Auto-seat (Stage 3 AWS)
+                    {appEnv.isApiConfigured
+                      ? 'Auto-seat (AWS)'
+                      : 'Auto-seat (Configure AWS API)'}
                   </Button>
                 </span>
               </Tooltip>
 
-              <Tooltip content="Reserved for Stage 3: runs minimal-move Late RSVP repair via AWS Step Functions & DynamoDB.">
+              <Tooltip content="Reserved for Stage 5: Late RSVP minimal-move repair UI via AWS Step Functions & DynamoDB.">
                 <span>
                   <Button
                     variant="secondary"
@@ -722,7 +967,7 @@ export function HallPage() {
                     disabled
                     leftIcon={<UserPlus size={15} aria-hidden="true" />}
                   >
-                    Late RSVP Repair (Stage 3 AWS)
+                    Late RSVP Repair (Stage 5)
                   </Button>
                 </span>
               </Tooltip>

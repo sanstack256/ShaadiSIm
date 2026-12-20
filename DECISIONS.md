@@ -73,3 +73,11 @@
     - All 8 built-in scenarios execute against deep-cloned snapshots of the real domain model (`Guest`, `SeatingTable`, `HallZone`, `SeatingPlan`) and route disrupted/violated guests directly through canonical `evaluatePlan`, `checkFeasibility`, and `repairLateRsvp` — zero solver duplication and zero mutation of saved Hall or DynamoDB state.
 23. **Preserving accessible character fallbacks for unsupplied artwork (`prakash-uncle`, `chintu`):**
     - Verified all files in `assets/` and `src/assets/characters/`; 6/8 characters (18 transparent PNGs) are wired and rendered, while `prakash-uncle` and `chintu` honestly use the accessible fallback system rather than fabricated or misassigned illustrations.
+
+## Landing motion rebuild (2026-12-20)
+
+- The motion brief refers to the five-beat character page in `dcdde92`. Used that page as the content baseline and retired the intervening eight-act GSAP experiments and tests specific to their pins and character-free layout. Kept the Hall and Simulator route implementations and the landing CTA destinations.
+- The intro specifies a 1,600 ms hard cap and a 1,800 ms removal. The hard cap takes priority. The count ends at 1,100 ms and the curved wipe takes the remaining 500 ms. The overlay has no pointer capture.
+- Encode WebP only at quality 82. Start at 960 px width and reduce width when needed to meet the 120 KB ceiling. Keep the PNG sources and the existing fallbacks for the two characters without artwork.
+- Share one canvas between snowfall and celebration. The story repair and chaos scenes illustrate the rules using the page's existing sample states.
+- Production checks on the local build recorded a mobile Lighthouse performance score of 94 and CLS below 0.05. Headless Chrome and WebKit passed the 1440 px and 390 px interaction smoke checks. Firefox exited before navigation with a profile initialization error.

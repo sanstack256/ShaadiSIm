@@ -80,3 +80,7 @@ This file records AI tools used during the development of ShaadiSim, per Winter 
   - Replacing the `/` homepage with a strictly character-free 8-Act experimental kinetic typography experience (`Act01Hero.tsx` through `Act08FinalCta.tsx`, `LandingPage.tsx`, `LandingPage.css`) while keeping `/hall`, `/hall/sim`, `src/characters/`, `shared/solver/`, and `backend/` completely intact.
   - Updating landing route/motion tests (`src/test/landing-motion.test.tsx`, `src/test/routes.test.tsx`, `src/test/stage6-simulator-story.test.tsx`, `src/test/setup.ts`) and performing headless Chrome visual inspection across `1440×900`, `1920×1080`, `1024×768`, and `390×844` viewports with zero console errors and zero horizontal overflow.
 - **Verification:** Verified locally with `npm run typecheck`, `npm run lint` (0 errors, 0 warnings), `npm run build`, `npm run test` (14 test files, 93/93 passing), `npm --prefix backend run test` (7/7 passing), and headless Chrome screenshot inspection of all 8 Acts.
+
+## Landing motion rebuild (2026-12-20)
+
+- **OpenAI Codex** rebuilt the five interactive story beats and their landing-only motion, optimized the existing portraits with Sharp, added Lenis scrolling, and updated the route and accessibility checks. Existing character illustrations were reused.

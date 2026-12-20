@@ -10,7 +10,7 @@ Every external dependency and font used in ShaadiSim is listed below with its li
 | `react-dom` | React DOM renderer | MIT |
 | `react-router-dom` | Client-side SPA routing | MIT |
 | `framer-motion` | Accessible motion primitives (`prefers-reduced-motion` aware) | MIT |
-| `gsap` (`3.15.1`) | ScrollTrigger choreography, kinetic typography timelines, and interactive motion | GSAP Standard "no charge" license (https://gsap.com/standard-license) |
+| `lenis` (1.3.17) | Landing-only smooth scrolling | MIT |
 | `lucide-react` | Accessible UI iconography | ISC |
 
 ## Development & Testing Dependencies
@@ -18,6 +18,7 @@ Every external dependency and font used in ShaadiSim is listed below with its li
 | Package | Purpose | Licence |
 |---|---|---|
 | `vite` | Frontend build tool and dev server | MIT |
+| `sharp` (0.34.5) | Offline character WebP encoding | Apache-2.0 |
 | `@vitejs/plugin-react` | React Fast Refresh and JSX transform for Vite | MIT |
 | `typescript` | Static type checking | Apache-2.0 |
 | `eslint`, `@eslint/js`, `typescript-eslint`, `eslint-plugin-react-hooks`, `eslint-plugin-react-refresh`, `globals` | Linting and static analysis | MIT / BSD-2-Clause |

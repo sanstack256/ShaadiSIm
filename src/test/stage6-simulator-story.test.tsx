@@ -229,6 +229,7 @@ describe('Stage 6 Component: Interactive Chaos Simulator UI (/hall/sim)', () => 
 
     // Switch to Disrupted tab and inspect violation list
     fireEvent.click(screen.getByRole('tab', { name: /Disrupted/i }));
+    fireEvent.click(screen.getByText(/What changed ·.*Disrupted Hard Violations/i));
     expect(screen.getByText('KEEP_APART')).toBeInTheDocument();
 
     // Reset restores baseline without touching Hall

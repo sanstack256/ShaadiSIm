@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
   ArrowLeft,
+  ArrowUp,
   CheckCircle2,
   Flame,
   Play,
@@ -10,7 +11,6 @@ import {
   ShieldAlert,
   ShieldCheck,
   Snowflake,
-  Sparkles,
   Users,
   Zap,
 } from 'lucide-react';
@@ -25,7 +25,7 @@ import {
   type SimulatorScenarioCategory,
   type SimulatorScenarioDefinition,
 } from '../../shared/solver';
-import { CharacterFigure, MeeraCoach } from '../characters';
+import { CharacterFigure } from '../characters';
 import { AppNav, Button, Card, StatusChip } from '../components';
 import { createDemoWeddingFixture, DEMO_DEFAULT_HOUR } from '../fixtures/demoWedding';
 import { cn } from '../utils/cn';
@@ -117,12 +117,12 @@ function SimulatorFloorMap({
       >
         <rect x="20" y="20" width="1560" height="920" rx="28" fill="#12171C" stroke="rgba(181,245,244,0.2)" strokeWidth="2" />
         {/* Mandap */}
-        <rect x="560" y="44" width="480" height="84" rx="20" fill="rgba(255,102,109,0.2)" stroke="#FF666D" strokeWidth="2" />
+        <rect x="560" y="44" width="480" height="84" rx="20" fill="var(--app-panel)" stroke="var(--app-line-strong)" strokeWidth="2" />
         <text x="800" y="94" textAnchor="middle" fill="#FFFDF8" fontSize="24" fontWeight="700">
           MANDAP
         </text>
         {/* Central Accessibility Aisle */}
-        <rect x="742" y="160" width="116" height="740" rx="12" fill="rgba(28,255,255,0.06)" stroke="#1CFFFF" strokeDasharray="10 8" strokeWidth="2" />
+        <rect x="742" y="160" width="116" height="740" rx="12" fill="var(--app-panel)" stroke="var(--app-line-strong)" strokeDasharray="10 8" strokeWidth="2" />
         <text x="800" y="924" textAnchor="middle" fill="#B5F5F4" fontSize="18" fontWeight="600">
           ACCESSIBILITY AISLE
         </text>
@@ -134,33 +134,24 @@ function SimulatorFloorMap({
           const isAffected = affectedTableIds.has(table.id);
           const isMovedTo = movedToTableIds.has(table.id);
 
-          const fill = hasViolation
-            ? 'rgba(211, 87, 91, 0.35)'
-            : thermal?.isInDraught
-              ? 'rgba(28, 255, 255, 0.16)'
-              : thermal?.isWarm
-                ? 'rgba(255, 102, 109, 0.22)'
-                : '#1B222A';
-          const stroke = hasViolation
-            ? '#FF666D'
-            : isMovedTo
-              ? '#1CFFFF'
-              : isAffected
-                ? '#FBBEBF'
-                : thermal?.isInDraught
-                  ? '#1CFFFF'
-                  : 'rgba(255,253,248,0.28)';
+          const stroke = hasViolation ? 'var(--st-bad)'
+            : isMovedTo ? 'var(--st-info-line)'
+              : isAffected || occ < table.capacity ? 'var(--st-warn-line)' : 'var(--st-ok-line)';
 
           return (
             <g key={table.id} transform={`translate(${table.x}, ${table.y})`}>
               <circle
                 r="42"
-                fill={fill}
+                fill="var(--app-panel)"
                 stroke={stroke}
-                strokeWidth={hasViolation || isMovedTo || isAffected ? 4 : 2}
+                strokeWidth={2}
+                strokeDasharray={occ === 0 ? '4 3' : undefined}
+                vectorEffect="non-scaling-stroke"
               />
+              {thermal?.isInDraught && <circle cx={-30} cy={-30} r="7" fill="var(--st-info-line)" />}
+              {thermal?.isWarm && <circle cx={30} cy={-30} r="7" fill="var(--st-warn-line)" />}
               {table.accessible && (
-                <circle r="49" fill="none" stroke="#1CFFFF" strokeDasharray="5 5" strokeWidth="1.5" />
+                <circle r="49" fill="none" stroke="var(--st-info-line)" strokeDasharray="5 5" strokeWidth="1.5" />
               )}
               <text
                 y="-4"
@@ -295,6 +286,9 @@ export function SimulatorPage() {
     return `Recovered in ${simulation.runtimeMs.toFixed(1)} ms with ${activeRepairOption?.existingMovedCount ?? 0} existing guest(s) moved and 0 hard violations.`;
   }, [simulation, baseline.guests.length, viewStage, activeRepairOption]);
 
+  const [scenarioChosen, setScenarioChosen] = useState(false);
+  const step = simulation ? 3 : scenarioChosen ? 2 : 1;
+
   const handleRunSimulation = () => {
     const result = runChaosSimulation(
       {
@@ -311,6 +305,16 @@ export function SimulatorPage() {
     setSelectedOptionId(result.bestRepair?.optionId ?? null);
     setViewStage(result.recovered ? 'repaired' : 'disrupted');
     setLiveStatus(result.explanation);
+  };
+
+  const runAndShowResults = () => {
+    handleRunSimulation();
+    requestAnimationFrame(() => {
+      document.getElementById('sim-results-heading')?.scrollIntoView?.({
+        behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+        block: 'start',
+      });
+    });
   };
 
   const handleResetSimulation = () => {
@@ -390,19 +394,25 @@ export function SimulatorPage() {
           </div>
         }
       />
+      <nav className="sim-steps" aria-label="Rehearsal steps">
+        <ol>
+          {[
+            { target: 'sim-scenarios-heading', label: 'Choose a disruption' },
+            { target: 'sim-run', label: 'Run it' },
+            { target: 'sim-results-heading', label: 'Compare & recover' },
+          ].map(({ target, label }, index) => (
+            <li key={target}><a href={`#${target}`} aria-current={step === index + 1 ? 'step' : undefined}>
+              <span aria-hidden="true">{step > index + 1 ? <CheckCircle2 size={16} /> : index + 1}</span>
+              {label}
+            </a></li>
+          ))}
+        </ol>
+      </nav>
 
       <main className="container simulator-main">
         {/* Top Control Room Hero & Safety Guarantee */}
         <section className="simulator-hero" aria-labelledby="sim-heading">
           <div className="simulator-hero__copy">
-            <div className="sim-badge-row">
-              <StatusChip variant="cold" label="Chintu Chaos Control Room" />
-              <StatusChip
-                variant="valid"
-                label={`Baseline: ${baseline.guests.length} seated · Score ${baseline.evaluation.score}/100 · 0 violations`}
-              />
-            </div>
-
             <h1 id="sim-heading" className="simulator-title">
               Wedding Chaos Rehearsal Simulator
             </h1>
@@ -412,60 +422,30 @@ export function SimulatorPage() {
               Powered deterministically by the canonical ShaadiSim intelligence engine.
             </p>
 
-            <div className="sim-safety-banner" role="note">
+            <div className="sim-safety-banner" role="note" title="All disruptions and repairs run strictly on an isolated snapshot copy. Your saved wedding plan in the Hall and DynamoDB is never modified.">
               <ShieldCheck size={16} aria-hidden="true" />
               <span>
-                <strong>Simulation Safety Guarantee:</strong> All disruptions and repairs
-                run strictly on an isolated snapshot copy. Your saved wedding plan in the
-                Hall and DynamoDB is never modified.
+                <strong>Simulation Safety Guarantee:</strong> Runs on an isolated copy. Your saved plan is never modified.
               </span>
             </div>
 
-            <div className="simulator-controls">
-              <div className="sim-seed-group" role="group" aria-label="Deterministic simulation seed">
-                <span className="sim-seed-label">Seed:</span>
-                {SEED_OPTIONS.map((s) => (
-                  <Button
-                    key={s}
-                    size="sm"
-                    variant={seed === s ? 'primary' : 'secondary'}
-                    aria-pressed={seed === s}
-                    onClick={() => setSeed(s)}
-                  >
-                    {s}
-                  </Button>
-                ))}
-              </div>
-
-              <Button
-                variant="primary"
-                size="md"
-                leftIcon={<Play size={16} aria-hidden="true" />}
-                onClick={handleRunSimulation}
-              >
-                Run Chaos Simulation
-              </Button>
-
-              <Button
-                variant="secondary"
-                size="md"
-                leftIcon={<RotateCcw size={16} aria-hidden="true" />}
-                disabled={!simulation}
-                onClick={handleResetSimulation}
-              >
-                Reset Simulation
-              </Button>
+            <div className="sim-badge-row">
+              <StatusChip
+                variant="valid"
+                label={`Baseline · ${baseline.guests.length} seated · Score ${baseline.evaluation.score}/100 · 0 violations`}
+              />
             </div>
+
           </div>
 
           <Card tone="cold" className="simulator-chintu-panel">
             <CharacterFigure
               characterId="chintu"
               expression={chintuExpression}
-              size="lg"
-              showExpressionBadge
-              dialogue={chintuDialogue}
+              size="xs"
+              reduceMotion
             />
+            <p className="font-note" title={chintuDialogue}>{chintuDialogue}</p>
             {selectedScenario.characterId !== 'chintu' && (
               <div className="sim-impacted-cast">
                 <CharacterFigure
@@ -484,7 +464,7 @@ export function SimulatorPage() {
         <section aria-labelledby="sim-scenarios-heading" className="sim-section">
           <div className="sim-section__header">
             <h2 id="sim-scenarios-heading" className="sim-section__title">
-              1. Select a Disruption Scenario ({BUILTIN_SIMULATOR_SCENARIOS.length} Deterministic Scenarios)
+              1. Choose a disruption
             </h2>
             <p className="sim-section__subtitle">
               Each scenario mutates an isolated copy of the real domain model and runs independent evaluation + repair.
@@ -508,7 +488,7 @@ export function SimulatorPage() {
                     'sim-scenario-card',
                     isSelected && 'sim-scenario-card--selected',
                   )}
-                  onClick={() => setSelectedScenarioId(scenario.id)}
+                  onClick={() => { setSelectedScenarioId(scenario.id); setScenarioChosen(true); }}
                 >
                   <div className="sim-scenario-card__top">
                     <StatusChip
@@ -516,7 +496,7 @@ export function SimulatorPage() {
                       label={categoryLabel(scenario.category)}
                       icon={categoryIcon(scenario.category)}
                     />
-                    {isSelected && <StatusChip variant="warm" label="Selected" />}
+                    {isSelected && <CheckCircle2 aria-label="Selected" size={20} className="sim-scenario-check" />}
                   </div>
                   <h3 className="sim-scenario-card__title">{scenario.title}</h3>
                   <p className="sim-scenario-card__desc">{scenario.summary}</p>
@@ -526,29 +506,65 @@ export function SimulatorPage() {
           </div>
 
           {/* Active Scenario Spec Preview */}
-          <Card className="sim-spec-card">
-            <div className="sim-spec-grid">
+          <div className="sim-spec-card">
+            <dl className="sim-spec-grid">
               <div>
-                <span className="sim-spec-label">Triggered Event</span>
-                <p>{selectedScenario.triggerDescription}</p>
+                <dt className="sim-spec-label">Triggered Event</dt>
+                <dd>{selectedScenario.triggerDescription}</dd>
               </div>
               <div>
-                <span className="sim-spec-label">Expected Solver Behavior</span>
-                <p>{selectedScenario.expectedBehavior}</p>
+                <dt className="sim-spec-label">Expected Solver Behavior</dt>
+                <dd>{selectedScenario.expectedBehavior}</dd>
               </div>
               <div>
-                <span className="sim-spec-label">Success Criteria</span>
-                <p>{selectedScenario.successCriteria}</p>
+                <dt className="sim-spec-label">Success Criteria</dt>
+                <dd>{selectedScenario.successCriteria}</dd>
               </div>
-            </div>
-          </Card>
+            </dl>
+          </div>
         </section>
+
+            <section className="simulator-controls" id="sim-run" aria-label="Step 2: Run">
+              <div className="sim-seed-group" role="group" aria-label="Deterministic simulation seed">
+                <span className="sim-seed-label">Seed:</span>
+                {SEED_OPTIONS.map((s) => (
+                  <Button
+                    key={s}
+                    size="sm"
+                    variant="secondary"
+                    aria-pressed={seed === s}
+                    onClick={() => setSeed(s)}
+                  >
+                    {s}
+                  </Button>
+                ))}
+              </div>
+
+              <Button
+                variant="secondary"
+                size="md"
+                leftIcon={<RotateCcw size={16} aria-hidden="true" />}
+                disabled={!simulation}
+                onClick={handleResetSimulation}
+              >
+                Reset Simulation
+              </Button>
+              <Button
+                variant="primary"
+                size="md"
+                leftIcon={<Play size={16} aria-hidden="true" />}
+                onClick={runAndShowResults}
+              >
+                Run Chaos Simulation
+              </Button>
+
+            </section>
 
         {/* Simulation Results: 3-Way Comparison, Visual Floor Map & Ranked Alternatives */}
         <section aria-labelledby="sim-results-heading" className="sim-section">
           <div className="sim-section__header">
             <h2 id="sim-results-heading" className="sim-section__title">
-              2. Disruption Impact &amp; Recovery Comparison
+              3. Compare &amp; recover
             </h2>
             {simulation && (
               <div className="sim-result-badges">
@@ -582,14 +598,10 @@ export function SimulatorPage() {
                     live disruption and recovery.
                   </p>
                 </div>
-                <Button
-                  variant="primary"
-                  leftIcon={<Sparkles size={16} aria-hidden="true" />}
-                  onClick={handleRunSimulation}
-                >
-                  Run &ldquo;{selectedScenario.shortLabel}&rdquo; Now
-                </Button>
+                <a className="sim-return" href="#sim-scenarios-heading"><ArrowUp size={16} aria-hidden="true" /> Choose a disruption</a>
               </div>
+              <details className="sim-baseline-disclosure">
+                <summary>View baseline floor plan</summary>
               <SimulatorFloorMap
                 tables={activeMapData.tables}
                 plan={activeMapData.plan}
@@ -598,6 +610,7 @@ export function SimulatorPage() {
                 movedToTableIds={activeMapData.movedToTableIds}
                 stageLabel={activeMapData.stageLabel}
               />
+              </details>
             </Card>
           ) : (
             <div className="sim-results-stack">
@@ -659,6 +672,8 @@ export function SimulatorPage() {
                     {simulation.disruptedEvaluation.score}
                     <span>/100</span>
                   </div>
+                  <StatusChip variant={simulation.disruptedEvaluation.score < simulation.originalEvaluation.score ? 'violation' : 'valid'}
+                    label={formatDelta(simulation.disruptedEvaluation.score - simulation.originalEvaluation.score)} />
                   <ul className="sim-metric-list">
                     <li>
                       Hard violations:{' '}
@@ -697,6 +712,8 @@ export function SimulatorPage() {
                         {activeRepairOption.evaluation.score}
                         <span>/100</span>
                       </div>
+                      <StatusChip variant={activeRepairOption.evaluation.score < simulation.originalEvaluation.score ? 'violation' : 'valid'}
+                        label={formatDelta(activeRepairOption.evaluation.score - simulation.originalEvaluation.score)} />
                       <ul className="sim-metric-list">
                         <li>
                           Hard violations:{' '}
@@ -803,7 +820,7 @@ export function SimulatorPage() {
                         size="sm"
                         aria-selected={viewStage === tab.id}
                         disabled={'disabled' in tab && tab.disabled}
-                        variant={viewStage === tab.id ? 'primary' : 'secondary'}
+                        variant="secondary"
                         onClick={() => setViewStage(tab.id)}
                       >
                         {tab.label}
@@ -823,10 +840,10 @@ export function SimulatorPage() {
 
                 {/* Detailed Violations & Move Diffs */}
                 <div className="sim-diff-columns">
-                  <div>
-                    <h4 className="sim-subhead">
+                  <details>
+                    <summary className="sim-subhead">What changed ·
                       Disrupted Hard Violations ({simulation.disruptedEvaluation.violations.length})
-                    </h4>
+                    </summary>
                     {simulation.disruptedEvaluation.violations.length === 0 ? (
                       <p className="sim-muted">
                         No hard constraints were violated — this disruption primarily degraded soft warmth or preference scores.
@@ -846,12 +863,12 @@ export function SimulatorPage() {
                         )}
                       </ul>
                     )}
-                  </div>
+                  </details>
 
-                  <div>
-                    <h4 className="sim-subhead">
+                  <details>
+                    <summary className="sim-subhead">What changed ·
                       Seat Changes in Selected Recovery ({activeRepairOption?.movedGuests.length ?? 0})
-                    </h4>
+                    </summary>
                     {!activeRepairOption || activeRepairOption.movedGuests.length === 0 ? (
                       <p className="sim-muted">
                         {activeRepairOption
@@ -875,7 +892,7 @@ export function SimulatorPage() {
                         )}
                       </ul>
                     )}
-                  </div>
+                  </details>
                 </div>
               </Card>
             </div>
@@ -883,24 +900,19 @@ export function SimulatorPage() {
         </section>
       </main>
 
-      <MeeraCoach
-        variant="floating"
-        expression={
-          !simulation ? 'neutral' : simulation.recovered ? 'happy' : 'worried'
-        }
-        message={
-          !simulation
-            ? 'Welcome to Chintu’s Control Room! Test any chaos scenario safely without affecting your saved Hall plan.'
-            : simulation.recovered
-              ? 'Crisis averted in rehearsal! Return to the Hall anytime to apply real AWS workflows.'
-              : 'That surge broke hard capacity rules — good thing we tested it in rehearsal first!'
-        }
-        menuActions={[
-          { label: 'Back to the Hall', onClick: () => navigate('/hall') },
-          { label: 'Open Demo Mode', onClick: () => navigate('/hall?demo=1') },
-          { label: 'Back to Story', onClick: () => navigate('/') },
-        ]}
-      />
+      <details className="sim-help">
+        <summary>Meera’s rehearsal help</summary>
+        <p className="font-note">{!simulation
+          ? 'Welcome to Chintu’s Control Room! Test any chaos scenario safely without affecting your saved Hall plan.'
+          : simulation.recovered
+            ? 'Crisis averted in rehearsal! Return to the Hall anytime to apply real AWS workflows.'
+            : 'That surge broke hard capacity rules — good thing we tested it in rehearsal first!'}</p>
+        <div>
+          <Button variant="ghost" size="sm" onClick={() => navigate('/hall')}>Back to the Hall</Button>
+          <Button variant="ghost" size="sm" onClick={() => navigate('/hall?demo=1')}>Open Demo Mode</Button>
+          <Button variant="ghost" size="sm" onClick={() => navigate('/')}>Back to Story</Button>
+        </div>
+      </details>
     </div>
   );
 }

@@ -208,3 +208,12 @@
 @keyframes hall-table-pulse-static { from { opacity: 1; } to { opacity: 0; } }
 .hall-page .hall-timeline[open] .hall-timeline__body { animation: hall-guide-in 200ms var(--app-ease); }
 .hall-page .hall-table-node:not(:hover, [aria-pressed="true"]) [data-occupied] > circle { opacity: .66; }
+@media (1100px <= width < 1360px) {
+  .hall-page .hall-subtitle { min-height: 24px; display: flex; align-items: center; }
+  .hall-page .hall-status-line { position: relative; gap: 4px; }
+  .hall-page .hall-status-line > div { gap: 4px; }
+  .hall-page .hall-late-callout { position: absolute; inset: auto 0 calc(100% + 8px) auto; }
+}
+.hall-page .hall-table-node :is(.hall-table-label,.hall-table-occupancy) {
+  paint-order: stroke; stroke: var(--app-panel); stroke-width: 3px; stroke-linejoin: round;
+}

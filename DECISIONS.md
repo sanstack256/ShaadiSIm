@@ -88,5 +88,5 @@
 - The guest accordion collapse came from flex items shrinking inside the overflow list. Rows now keep their height. Unseated guests appear once in the pinned group and retain the original Move action.
 - The Hall guide owns the centre column’s primary action whenever it has one. The duplicate seating and repair calls in the dock stay directly reachable. The Move dialog defaults to the best compatible table and applies the existing handler when the planner confirms.
 - The score uses hard rules marked as failed by the rule summary to choose red. Waiting guests still appear as a capacity warning. Score values and evaluation logic are unchanged.
-- Capped Vitest at two workers after parallel full-fixture UI tests timed out under default concurrency. The end-to-end mocked Late RSVP test has a 10-second deadline for its full set of interactions.
+- Capped Vitest at two workers after parallel full-fixture UI tests timed out under default concurrency. The suite allows 10 seconds per test for full-roster interactions, including switching the 40-table List view and completing mocked Late RSVP.
 - Chrome verified both desktop Hall layouts and the mobile panel switch. Reduced-motion landing screenshots from before and after the redesign matched pixel for pixel at 1440 px and 390 px. AWS workflow verification used the existing mocked integration tests.

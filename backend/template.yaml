@@ -204,6 +204,14 @@ Resources:
     Metadata:
       BuildMethod: makefile
 
+  ApiAuthorizerInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref ApiAuthorizerFunction
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub 'arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${ShaadiSimHttpApi}/authorizers/*'
+
   ApiWeddingFunction:
     Type: AWS::Serverless::Function
     Properties:

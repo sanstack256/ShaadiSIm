@@ -4,7 +4,7 @@
 
 ShaadiSim is an interactive Indian winter wedding seating planner built for Winter Hacks 2026. It helps wedding planners and families seat ~400 guests while respecting heater warmth, draught zones, wheelchair accessibility, keep-apart family constraints, and minimal-move late-RSVP repairs.
 
-## Current Status: Stage 3 Complete — Intelligence Engine, Optimisation & Repair Verified
+## Current Status: Stage 4 Complete — Deployed & Verified End-to-End on AWS (`ap-south-1`)
 
 This repository now includes:
 
@@ -104,6 +104,6 @@ cd backend && sam build --template-file template.yaml --parallel
 ## Known Limitations (Honest)
 
 - Prakash Uncle and Chintu character illustrations are not yet supplied in `src/assets/characters/` and currently display accessible fallback slots until added.
-- Auto-seat and Late RSVP Repair triggers in the Hall bottom action dock are intentionally disabled in Stage 2; authoritative AWS Step Functions + Lambda execution connects in Stage 3.
+- Late RSVP Repair UI trigger in the Hall bottom action dock remains reserved for Stage 5 (the deployed AWS Step Functions Late RSVP workflow itself is live and verified via API tests).
 - Stage 6 Chaos Rehearsal Simulator UI (`/hall/sim`) remains a route shell until its designated stage.
-- Live AWS SAM stack deployment awaits active AWS project service activation and setting `VITE_API_BASE_URL` in Amplify Hosting.
+- Billing alarm/budget creation in AWS Billing & Cost Management should be confirmed by the project owner in AWS Settings.

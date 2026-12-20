@@ -751,11 +751,13 @@ export class ShaadiSimRepository {
       values[':err'] = params.error.slice(0, 600);
     }
     if (params.diagnostics && params.diagnostics.length > 0) {
-      sets.push('diagnostics = :diag');
+      names['#diagnostics'] = 'diagnostics';
+      sets.push('#diagnostics = :diag');
       values[':diag'] = params.diagnostics;
     }
     if (params.violations && params.violations.length > 0) {
-      sets.push('violations = :viol');
+      names['#violations'] = 'violations';
+      sets.push('#violations = :viol');
       values[':viol'] = params.violations;
     }
 

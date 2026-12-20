@@ -171,6 +171,39 @@ async function main() {
   report.persistedPlanVerified = true;
   report.persistedScore = latestPlan.body.evaluation.score;
 
+  // 5b. Live Late RSVP Step Functions workflow (verifies WfRepairRsvpFunction & version v2)
+  const lateStart = await req(`/weddings/${weddingId}/late-rsvp`, {
+    method: 'POST',
+    token: tokenA,
+    headers: { 'Idempotency-Key': `e2e_late_${crypto.randomBytes(6).toString('hex')}` },
+    body: {
+      baseVersion: latestPlan.body.plan.version,
+      seed: 2026,
+      atHour: 20,
+      addGuests: [
+        {
+          id: 'late-sharma-e2e',
+          name: 'Ramesh Sharma',
+          familyId: 'fam-late-e2e',
+          needs: ['elder', 'warm'],
+          rsvp: 'late',
+          keepApart: ['balbir'],
+          keepClose: [],
+        },
+      ],
+    },
+  });
+  assert.equal(lateStart.status, 202, `POST late-rsvp failed: ${JSON.stringify(lateStart.body)}`);
+  const lateFinal = await pollExecution(weddingId, lateStart.body.executionId, tokenA);
+  assert.equal(lateFinal.status, 'SUCCEEDED', `Late RSVP failed: ${JSON.stringify(lateFinal)}`);
+  const planV2 = await req(`/weddings/${weddingId}/plans/2`, { token: tokenA });
+  assert.equal(planV2.status, 200);
+  assert.equal(planV2.body.evaluation.valid, true);
+  report.lateRsvpExecutionId = lateFinal.executionId;
+  report.lateRsvpExecutionArn = lateFinal.executionArn;
+  report.lateRsvpPlanVersion = planV2.body.plan.version;
+  report.lateRsvpExistingMoved = planV2.body.existingMovedCount;
+
   // 6. Submit infeasible wedding & verify truthful structured INFEASIBLE response
   const infeasibleId = `e2e-inf-${crypto.randomBytes(4).toString('hex')}`;
   const saveInf = await req(`/weddings/${infeasibleId}`, {

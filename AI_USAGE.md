@@ -40,3 +40,13 @@ This file records AI tools used during the development of ShaadiSim, per Winter 
   - Connecting structured engine explanations into Stage 2 Hall `InsightsPanel.tsx` and `hallLogic.ts`.
   - Writing 16 adversarial & property-based invariant tests (`src/test/solver-adversarial.test.ts`), full-pipeline 400-guest benchmarks (`src/test/solver-benchmark.test.ts`), and technical documentation (`docs/INTELLIGENCE_ENGINE.md`).
 - **Verification:** Verified locally with `npm run typecheck`, `npm run lint`, `npm run test` (11 files, 72/72 passing), `npm run build`, and `backend` TypeScript + unit tests.
+
+## 2026-12-20 — Stage 4: AWS Backend Deployment & Real Workflow Integration
+
+- **Tool:** Google Antigravity (Gemini)
+- **Used for:**
+  - Upgrading `backend/statemachines/auto-seat.asl.json` and workflow Lambdas (`wf-validate-input.ts`, `wf-solve-seating.ts`, `wf-evaluate-plan.ts`, `wf-persist-result.ts`, `dynamodb.ts`) for real parallel multi-seed Step Functions `Map` execution and structured CloudWatch JSON logs.
+  - Fixing two live AWS deployment bugs discovered via real CloudWatch/IAM testing: adding scoped `ApiAuthorizerInvokePermission` to `backend/template.yaml` and aliasing DynamoDB reserved keyword `#diagnostics` in `backend/src/lib/dynamodb.ts`.
+  - Wiring real AWS Auto-seat workflow execution (session auth, wedding persistence, Step Functions dispatch/polling, DynamoDB plan reload) in `src/routes/HallPage.tsx`.
+  - Writing and executing live AWS end-to-end acceptance tests (`backend/scripts/e2e-live-aws.mjs`) against the deployed `shaadisim-backend-prod` stack in `ap-south-1` and configuring `VITE_API_BASE_URL` on AWS Amplify Hosting (`https://shaadisim.amplify.app`).
+- **Verification:** Verified live in `ap-south-1` across all 11 deployed Lambdas, both Step Functions Standard workflows (confirming 3 parallel `MapIterationStarted` branches in Step Functions execution history), DynamoDB persistence/OCC, CloudWatch structured logs, API Gateway CORS/401/403/409, and live Amplify frontend bundle verification.

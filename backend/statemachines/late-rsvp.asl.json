@@ -128,10 +128,65 @@
               "NumericEquals": 0
             }
           ],
-          "Next": "PersistRepairedVersion"
+          "Next": "IsCommitModePreview"
         }
       ],
       "Default": "PersistInfeasible"
+    },
+    "IsCommitModePreview": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Variable": "$.commitMode",
+          "StringEquals": "preview",
+          "Next": "StageRepairOptions"
+        }
+      ],
+      "Default": "PersistRepairedVersion"
+    },
+    "StageRepairOptions": {
+      "Type": "Task",
+      "Resource": "${WfPersistResultFunctionArn}",
+      "TimeoutSeconds": 15,
+      "Parameters": {
+        "action": "STAGE_OPTIONS",
+        "weddingId.$": "$.weddingId",
+        "ownerId.$": "$.ownerId",
+        "executionId.$": "$.executionId",
+        "workflowType.$": "$.workflowType",
+        "expectedBaseVersion.$": "$.expectedBaseVersion",
+        "expectedWeddingRevision.$": "$.expectedWeddingRevision",
+        "seed.$": "$.seed",
+        "atHour.$": "$.atHour"
+      },
+      "ResultPath": "$.staged",
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException",
+            "Lambda.TooManyRequestsException",
+            "States.Timeout"
+          ],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 2,
+          "BackoffRate": 2.0,
+          "MaxDelaySeconds": 15,
+          "JitterStrategy": "FULL"
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.error",
+          "Next": "PersistExecutionError"
+        }
+      ],
+      "Next": "LateRsvpAwaitingSelection"
+    },
+    "LateRsvpAwaitingSelection": {
+      "Type": "Succeed"
     },
     "PersistRepairedVersion": {
       "Type": "Task",

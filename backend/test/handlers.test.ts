@@ -114,6 +114,14 @@ function createInMemoryDocClient(): {
         (item.status === values?.[':starting'] || item.status === values?.[':running'])
       );
     }
+    if (condition === '#status IN (:starting, :running, :awaiting)') {
+      return (
+        item !== undefined &&
+        (item.status === values?.[':starting'] ||
+          item.status === values?.[':running'] ||
+          item.status === values?.[':awaiting'])
+      );
+    }
     if (condition === 'executionId = :execId') {
       return item !== undefined && item.executionId === values?.[':execId'];
     }
@@ -886,14 +894,21 @@ describe('Wedding isolation, OCC, 2-phase workflow dispatch, and end-to-end Auto
       };
 
       expect(asl.States[asl.StartAt]).toBeDefined();
-      expect(Object.keys(asl.States)).toHaveLength(13);
+      expect(Object.keys(asl.States).length).toBeGreaterThanOrEqual(13);
 
       if (file === 'auto-seat.asl.json') {
+        expect(Object.keys(asl.States)).toHaveLength(13);
         const mapState = asl.States['SolveCandidatesInParallel'];
         expect(mapState?.Type).toBe('Map');
         expect(mapState?.ItemProcessor?.States['SolveCandidateSeed']?.Resource).toBe(
           '${WfSolveSeatingFunctionArn}',
         );
+      }
+
+      if (file === 'late-rsvp.asl.json') {
+        expect(Object.keys(asl.States)).toHaveLength(16);
+        expect(asl.States['IsCommitModePreview']?.Type).toBe('Choice');
+        expect(asl.States['StageRepairOptions']?.Type).toBe('Task');
       }
 
       for (const [stateName, state] of Object.entries(asl.States)) {
@@ -916,5 +931,239 @@ describe('Wedding isolation, OCC, 2-phase workflow dispatch, and end-to-end Auto
         }
       }
     }
+  });
+
+  it('supports Late RSVP preview mode (AWAITING_SELECTION) and explicit option commit with OCC & idempotency', async () => {
+    const { client } = createInMemoryDocClient();
+    const repo = new ShaadiSimRepository(client, 'ShaadiSim-test');
+    const owner = generatePlannerId();
+    const { tables, zones, guests } = makeMiniWedding();
+
+    const weddingHandler = createApiWeddingHandler(() => repo);
+    const createW = await weddingHandler(
+      makeAuthorizedEvent({
+        method: 'PUT',
+        path: '/weddings/w-preview',
+        plannerId: owner,
+        pathParameters: { weddingId: 'w-preview' },
+        body: { name: 'Preview Wedding', expectedRevision: 0, tables, zones, guests },
+      }),
+    );
+    expect(createW.statusCode).toBe(200);
+
+    const sfnClient = {
+      send: vi.fn(async () => ({
+        executionArn: 'arn:aws:states:ap-south-1:111111111111:execution:ShaadiSim-test-LateRsvp:exec_prev',
+      })),
+    } as unknown as SFNClient;
+
+    const workflowsHandler = createApiWorkflowsHandler({
+      getRepo: () => repo,
+      getSfnClient: () => sfnClient,
+      autoSeatStateMachineArn: () => 'arn:aws:states:ap-south-1:111111111111:stateMachine:ShaadiSim-test-AutoSeat',
+      lateRsvpStateMachineArn: () => 'arn:aws:states:ap-south-1:111111111111:stateMachine:ShaadiSim-test-LateRsvp',
+    });
+    const plansHandler = createApiPlansHandler({
+      getRepo: () => repo,
+      getSfnClient: () => sfnClient,
+      autoSeatStateMachineArn: () => 'arn:aws:states:ap-south-1:111111111111:stateMachine:ShaadiSim-test-AutoSeat',
+      lateRsvpStateMachineArn: () => 'arn:aws:states:ap-south-1:111111111111:stateMachine:ShaadiSim-test-LateRsvp',
+    });
+
+    // Seed v1 plan first
+    const solveFn = createWfSolveSeatingHandler(() => repo);
+    const evalFn = createWfEvaluatePlanHandler(() => repo);
+    const persistFn = createWfPersistResultHandler(() => repo);
+    const repairFn = createWfRepairRsvpHandler(() => repo);
+
+    await repo.claimWorkflowExecution({
+      weddingId: 'w-preview',
+      ownerId: owner,
+      idempotencyKey: 'seed-v1-key-0001',
+      requestHash: 'seed-hash',
+      executionId: 'exec_seed_v1',
+      workflowType: 'AUTO_SEAT',
+      expectedBaseVersion: 0,
+      expectedWeddingRevision: 1,
+      seed: 2026,
+      atHour: 20,
+    });
+    const sOut = await solveFn({
+      weddingId: 'w-preview',
+      ownerId: owner,
+      executionId: 'exec_seed_v1',
+      workflowType: 'AUTO_SEAT',
+      expectedBaseVersion: 0,
+      expectedWeddingRevision: 1,
+      seed: 2026,
+      atHour: 20,
+    });
+    await evalFn({
+      weddingId: 'w-preview',
+      ownerId: owner,
+      executionId: 'exec_seed_v1',
+      workflowType: 'AUTO_SEAT',
+      expectedBaseVersion: 0,
+      expectedWeddingRevision: 1,
+      seed: 2026,
+      atHour: 20,
+      solve: sOut,
+    });
+    await persistFn({
+      weddingId: 'w-preview',
+      ownerId: owner,
+      executionId: 'exec_seed_v1',
+      workflowType: 'AUTO_SEAT',
+      expectedBaseVersion: 0,
+      expectedWeddingRevision: 1,
+      seed: 2026,
+      atHour: 20,
+      action: 'COMMIT_PLAN',
+    });
+
+    // Start Late RSVP in preview mode
+    const previewStart = await workflowsHandler(
+      makeAuthorizedEvent({
+        method: 'POST',
+        path: '/weddings/w-preview/late-rsvp',
+        plannerId: owner,
+        pathParameters: { weddingId: 'w-preview' },
+        headers: { 'Idempotency-Key': 'preview-late-key-0001' },
+        body: {
+          baseVersion: 1,
+          seed: 2026,
+          atHour: 20,
+          commitMode: 'preview',
+          addGuests: [
+            {
+              id: 'late-preview-1',
+              name: 'Meena Sharma',
+              familyId: 'fam-preview-late',
+              needs: ['elder', 'warm'],
+              rsvp: 'late',
+              keepApart: ['balbir'],
+              keepClose: [],
+            },
+          ],
+        },
+      }),
+    );
+    expect(previewStart.statusCode).toBe(202);
+    const { executionId } = JSON.parse(previewStart.body ?? '{}') as { executionId: string };
+
+    const latePtr = {
+      weddingId: 'w-preview',
+      ownerId: owner,
+      executionId,
+      workflowType: 'LATE_RSVP' as const,
+      expectedBaseVersion: 1,
+      expectedWeddingRevision: 1,
+      seed: 2026,
+      atHour: 20,
+    };
+
+    const repOut = await repairFn(latePtr);
+    expect(repOut.feasible).toBe(true);
+    await evalFn({ ...latePtr, repair: repOut });
+    const stageOut = await persistFn({ ...latePtr, action: 'STAGE_OPTIONS' });
+    expect(stageOut).toMatchObject({ action: 'STAGE_OPTIONS', committed: false });
+
+    // Confirm plan v1 is still untouched while execution is AWAITING_SELECTION
+    const metaWhilePreview = await repo.getWeddingMeta('w-preview', true);
+    expect(metaWhilePreview?.activePlanVersion).toBe(1);
+
+    const pollRes = await plansHandler(
+      makeAuthorizedEvent({
+        method: 'GET',
+        path: `/weddings/w-preview/executions/${executionId}`,
+        plannerId: owner,
+        pathParameters: { weddingId: 'w-preview', executionId },
+      }),
+    );
+    expect(pollRes.statusCode).toBe(200);
+    const pollBody = JSON.parse(pollRes.body ?? '{}') as {
+      status: string;
+      options: Array<{ optionId: string }>;
+      strategyAudit: unknown[];
+    };
+    expect(pollBody.status).toBe('AWAITING_SELECTION');
+    expect(pollBody.options.length).toBeGreaterThanOrEqual(1);
+    expect(pollBody.strategyAudit.length).toBeGreaterThanOrEqual(3);
+
+    const firstOption = pollBody.options[0];
+    expect(firstOption).toBeDefined();
+    if (!firstOption) throw new Error('Expected at least one repair option');
+    const chosenOptionId = firstOption.optionId;
+
+    // Unknown optionId must be rejected (400)
+    const badOptRes = await plansHandler(
+      makeAuthorizedEvent({
+        method: 'POST',
+        path: `/weddings/w-preview/executions/${executionId}/commit`,
+        plannerId: owner,
+        pathParameters: { weddingId: 'w-preview', executionId },
+        headers: { 'Idempotency-Key': 'commit-bad-opt-0001' },
+        body: { optionId: 'nonexistent-option', expectedBaseVersion: 1, expectedWeddingRevision: 1 },
+      }),
+    );
+    expect(badOptRes.statusCode).toBe(400);
+
+    // Stale expectedBaseVersion must be rejected (409)
+    const staleRes = await plansHandler(
+      makeAuthorizedEvent({
+        method: 'POST',
+        path: `/weddings/w-preview/executions/${executionId}/commit`,
+        plannerId: owner,
+        pathParameters: { weddingId: 'w-preview', executionId },
+        headers: { 'Idempotency-Key': 'commit-stale-0001' },
+        body: { optionId: chosenOptionId, expectedBaseVersion: 2, expectedWeddingRevision: 1 },
+      }),
+    );
+    expect(staleRes.statusCode).toBe(409);
+
+    // Valid commit succeeds -> creates plan v2 and preserves v1 intact!
+    const commitRes = await plansHandler(
+      makeAuthorizedEvent({
+        method: 'POST',
+        path: `/weddings/w-preview/executions/${executionId}/commit`,
+        plannerId: owner,
+        pathParameters: { weddingId: 'w-preview', executionId },
+        headers: { 'Idempotency-Key': 'commit-good-0001' },
+        body: { optionId: chosenOptionId, expectedBaseVersion: 1, expectedWeddingRevision: 1 },
+      }),
+    );
+    expect(commitRes.statusCode).toBe(200);
+    expect(JSON.parse(commitRes.body ?? '{}')).toMatchObject({
+      committed: true,
+      optionId: chosenOptionId,
+      planVersion: 2,
+      idempotentReplay: false,
+    });
+
+    // Idempotent duplicate commit returns 200 without creating v3
+    const replayCommitRes = await plansHandler(
+      makeAuthorizedEvent({
+        method: 'POST',
+        path: `/weddings/w-preview/executions/${executionId}/commit`,
+        plannerId: owner,
+        pathParameters: { weddingId: 'w-preview', executionId },
+        headers: { 'Idempotency-Key': 'commit-good-0001' },
+        body: { optionId: chosenOptionId, expectedBaseVersion: 1, expectedWeddingRevision: 1 },
+      }),
+    );
+    expect(replayCommitRes.statusCode).toBe(200);
+    expect(JSON.parse(replayCommitRes.body ?? '{}')).toMatchObject({
+      committed: true,
+      planVersion: 2,
+      idempotentReplay: true,
+    });
+
+    // Both v1 (original) and v2 (repaired) remain intact and retrievable!
+    const v1 = await repo.getPlanVersion('w-preview', 1);
+    const v2 = await repo.getPlanVersion('w-preview', 2);
+    expect(v1?.plan.version).toBe(1);
+    expect(v2?.plan.version).toBe(2);
+    expect(v2?.plan.seats['late-preview-1']).toBeDefined();
+    expect(v1?.plan.seats['late-preview-1']).toBeUndefined();
   });
 });

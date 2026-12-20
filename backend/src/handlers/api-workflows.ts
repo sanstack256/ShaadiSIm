@@ -1,6 +1,10 @@
 import { SFNClient, StartExecutionCommand } from '@aws-sdk/client-sfn';
 import type { APIGatewayProxyStructuredResultV2 } from 'aws-lambda';
-import type { LateRsvpDelta, WorkflowType } from '../../../shared/domain/types';
+import type {
+  LateRsvpCommitMode,
+  LateRsvpDelta,
+  WorkflowType,
+} from '../../../shared/domain/types';
 import {
   createDocumentClient,
   deriveExecutionId,
@@ -85,6 +89,7 @@ export function createApiWorkflowsHandler(deps: ApiWorkflowsDependencies) {
     let seed: number;
     let atHour: number;
     let requestedBaseVersion: number | null = null;
+    let commitMode: LateRsvpCommitMode = 'auto';
     let delta: LateRsvpDelta | undefined;
 
     if (workflowType === 'AUTO_SEAT') {
@@ -102,6 +107,7 @@ export function createApiWorkflowsHandler(deps: ApiWorkflowsDependencies) {
       seed = validated.value.seed;
       atHour = validated.value.atHour;
       requestedBaseVersion = validated.value.baseVersion;
+      commitMode = validated.value.commitMode;
       delta = {
         addGuests: validated.value.addGuests,
         ...(validated.value.removeGuestIds
@@ -130,6 +136,7 @@ export function createApiWorkflowsHandler(deps: ApiWorkflowsDependencies) {
         seed,
         atHour,
         baseVersion: requestedBaseVersion,
+        commitMode,
         delta,
       }),
     );
@@ -185,6 +192,7 @@ export function createApiWorkflowsHandler(deps: ApiWorkflowsDependencies) {
           expectedWeddingRevision: existingExec.expectedWeddingRevision,
           seed: existingExec.seed,
           atHour: existingExec.atHour,
+          commitMode: existingExec.commitMode ?? 'auto',
         });
       }
     }
@@ -222,6 +230,7 @@ export function createApiWorkflowsHandler(deps: ApiWorkflowsDependencies) {
         expectedWeddingRevision: meta.weddingRevision,
         seed,
         atHour,
+        commitMode,
         delta,
       });
     } catch (error) {
@@ -267,6 +276,7 @@ export function createApiWorkflowsHandler(deps: ApiWorkflowsDependencies) {
       expectedWeddingRevision: meta.weddingRevision,
       seed,
       atHour,
+      commitMode,
     });
   };
 }
@@ -284,6 +294,7 @@ async function dispatchStepFunction(params: {
   expectedWeddingRevision: number;
   seed: number;
   atHour: number;
+  commitMode: LateRsvpCommitMode;
 }): Promise<APIGatewayProxyStructuredResultV2> {
   // Compact pointer-only input (< 5 KiB) to avoid Step Functions 256 KiB payload limits
   const workflowInput = {
@@ -295,6 +306,7 @@ async function dispatchStepFunction(params: {
     expectedWeddingRevision: params.expectedWeddingRevision,
     seed: params.seed,
     atHour: params.atHour,
+    commitMode: params.commitMode,
   };
 
   try {

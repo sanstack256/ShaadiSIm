@@ -1,4 +1,10 @@
-import type { Guest, GuestNeed, HallZone, SeatingTable } from '../../../shared/domain/types';
+import type {
+  Guest,
+  GuestNeed,
+  HallZone,
+  LateRsvpCommitMode,
+  SeatingTable,
+} from '../../../shared/domain/types';
 
 const VALID_NEEDS = new Set<GuestNeed>(['wheelchair', 'elder', 'warm']);
 const VALID_RSVP = new Set(['confirmed', 'late']);
@@ -25,6 +31,13 @@ export interface LateRsvpBody {
   readonly removeGuestIds?: readonly string[];
   readonly seed: number;
   readonly atHour: number;
+  readonly commitMode: LateRsvpCommitMode;
+}
+
+export interface CommitRepairBody {
+  readonly optionId: string;
+  readonly expectedBaseVersion: number;
+  readonly expectedWeddingRevision: number;
 }
 
 export function isValidWeddingId(value: string | undefined): value is string {
@@ -221,6 +234,13 @@ export function validateLateRsvpBody(
       return { ok: false, error: 'removeGuestIds must be an array of valid guest IDs.' };
     }
   }
+  const rawCommitMode = obj.commitMode ?? 'auto';
+  if (rawCommitMode !== 'auto' && rawCommitMode !== 'preview') {
+    return {
+      ok: false,
+      error: 'commitMode must be "auto" or "preview".',
+    };
+  }
   return {
     ok: true,
     value: {
@@ -229,6 +249,50 @@ export function validateLateRsvpBody(
       removeGuestIds: obj.removeGuestIds as string[] | undefined,
       seed: obj.seed,
       atHour,
+      commitMode: rawCommitMode,
+    },
+  };
+}
+
+export function validateCommitRepairBody(
+  raw: unknown,
+): { ok: true; value: CommitRepairBody } | { ok: false; error: string } {
+  if (!raw || typeof raw !== 'object') {
+    return { ok: false, error: 'Payload must be a JSON object.' };
+  }
+  const obj = raw as Record<string, unknown>;
+  if (typeof obj.optionId !== 'string' || !ID_REGEX.test(obj.optionId)) {
+    return {
+      ok: false,
+      error: 'optionId must be a valid option identifier.',
+    };
+  }
+  if (
+    typeof obj.expectedBaseVersion !== 'number' ||
+    !Number.isInteger(obj.expectedBaseVersion) ||
+    obj.expectedBaseVersion < 1
+  ) {
+    return {
+      ok: false,
+      error: 'expectedBaseVersion must be an integer >= 1.',
+    };
+  }
+  if (
+    typeof obj.expectedWeddingRevision !== 'number' ||
+    !Number.isInteger(obj.expectedWeddingRevision) ||
+    obj.expectedWeddingRevision < 1
+  ) {
+    return {
+      ok: false,
+      error: 'expectedWeddingRevision must be an integer >= 1.',
+    };
+  }
+  return {
+    ok: true,
+    value: {
+      optionId: obj.optionId,
+      expectedBaseVersion: obj.expectedBaseVersion,
+      expectedWeddingRevision: obj.expectedWeddingRevision,
     },
   };
 }

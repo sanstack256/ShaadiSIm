@@ -1,5 +1,6 @@
 import { DescribeExecutionCommand, SFNClient } from '@aws-sdk/client-sfn';
 import type { APIGatewayProxyStructuredResultV2 } from 'aws-lambda';
+import { evaluatePlan } from '../../../shared/solver';
 import {
   createDocumentClient,
   ShaadiSimRepository,
@@ -7,10 +8,16 @@ import {
 import {
   errorResponse,
   getAuthorizedPlannerId,
+  getHeaderInsensitive,
   jsonResponse,
+  parseJsonBody,
   type AuthorizedHttpEvent,
 } from '../lib/http';
-import { isValidWeddingId } from '../lib/validation';
+import {
+  isValidIdempotencyKey,
+  isValidWeddingId,
+  validateCommitRepairBody,
+} from '../lib/validation';
 
 const STALE_STARTING_THRESHOLD_MS = 30_000;
 
@@ -57,9 +64,197 @@ export function createApiPlansHandler(deps: ApiPlansDependencies) {
     }
 
     const rawPath = event.rawPath ?? event.requestContext.http.path;
+    const method = event.requestContext.http.method.toUpperCase();
+
+    // POST /weddings/{weddingId}/executions/{executionId}/commit
+    const executionId = event.pathParameters?.executionId;
+    if (executionId && method === 'POST' && rawPath.endsWith('/commit')) {
+      const startedAt = Date.now();
+      const idempotencyKey = getHeaderInsensitive(event.headers, 'idempotency-key');
+      if (!isValidIdempotencyKey(idempotencyKey)) {
+        return errorResponse(
+          400,
+          'MISSING_IDEMPOTENCY_KEY',
+          'Header "Idempotency-Key" (8-128 alphanumeric/hyphen/underscore chars) is required.',
+        );
+      }
+
+      const parsed = parseJsonBody<unknown>(event);
+      if (!parsed.ok) {
+        return errorResponse(400, 'INVALID_BODY', parsed.error);
+      }
+      const validated = validateCommitRepairBody(parsed.data);
+      if (!validated.ok) {
+        return errorResponse(400, 'VALIDATION_ERROR', validated.error);
+      }
+      const { optionId, expectedBaseVersion, expectedWeddingRevision } = validated.value;
+
+      const [freshMeta, guestsItem, exec] = await Promise.all([
+        repo.getWeddingMeta(weddingId, true),
+        repo.getWeddingGuests(weddingId, true),
+        repo.getExecutionRecord(weddingId, executionId, true),
+      ]);
+
+      if (!freshMeta || !guestsItem) {
+        return errorResponse(404, 'WEDDING_NOT_FOUND', `Wedding "${weddingId}" not found.`);
+      }
+      if (!exec) {
+        return errorResponse(
+          404,
+          'EXECUTION_NOT_FOUND',
+          `Execution "${executionId}" not found.`,
+        );
+      }
+      if (exec.ownerId !== plannerId || freshMeta.ownerId !== plannerId) {
+        return errorResponse(403, 'FORBIDDEN', 'Execution belongs to another session.');
+      }
+      if (exec.workflowType !== 'LATE_RSVP') {
+        return errorResponse(
+          400,
+          'INVALID_WORKFLOW_TYPE',
+          'Option selection commit is only supported for LATE_RSVP executions.',
+        );
+      }
+
+      // Idempotent replay check: same option already committed for this execution
+      if (exec.status === 'SUCCEEDED' && exec.resultPlanVersion) {
+        if (!exec.selectedOptionId || exec.selectedOptionId === optionId) {
+          return jsonResponse(200, {
+            committed: true,
+            executionId: exec.executionId,
+            optionId: exec.selectedOptionId ?? optionId,
+            planVersion: exec.resultPlanVersion,
+            idempotentReplay: true,
+          });
+        }
+        return errorResponse(
+          409,
+          'EXECUTION_ALREADY_COMMITTED',
+          `Execution "${executionId}" already committed option "${exec.selectedOptionId}" as plan v${exec.resultPlanVersion}.`,
+        );
+      }
+
+      if (exec.status !== 'AWAITING_SELECTION') {
+        return errorResponse(
+          409,
+          'EXECUTION_NOT_READY',
+          `Execution "${executionId}" is in status "${exec.status}" and cannot be committed.`,
+        );
+      }
+
+      if (
+        exec.expectedBaseVersion !== expectedBaseVersion ||
+        exec.expectedWeddingRevision !== expectedWeddingRevision ||
+        freshMeta.activePlanVersion !== expectedBaseVersion ||
+        freshMeta.weddingRevision !== expectedWeddingRevision
+      ) {
+        return errorResponse(
+          409,
+          'STALE_BASE_VERSION',
+          `Plan has changed since this repair was generated (current v${freshMeta.activePlanVersion} rev ${freshMeta.weddingRevision}; repair based on v${exec.expectedBaseVersion} rev ${exec.expectedWeddingRevision}). Refresh before committing.`,
+          {
+            activePlanVersion: freshMeta.activePlanVersion,
+            weddingRevision: freshMeta.weddingRevision,
+          },
+        );
+      }
+
+      const candidate = await repo.getStagingCandidate(weddingId, executionId);
+      if (!candidate || !candidate.options || candidate.options.length === 0) {
+        return errorResponse(
+          404,
+          'CANDIDATE_NOT_FOUND',
+          `Staged repair alternatives for execution "${executionId}" were not found or expired.`,
+        );
+      }
+
+      const selectedOption = candidate.options.find((opt) => opt.optionId === optionId);
+      if (!selectedOption) {
+        return errorResponse(
+          400,
+          'OPTION_NOT_FOUND',
+          `Option "${optionId}" does not belong to execution "${executionId}".`,
+        );
+      }
+
+      const targetGuests = candidate.updatedGuests ?? guestsItem.guests;
+      // Independent hard-constraint validation prior to atomic commit
+      const verifiedEval = evaluatePlan(
+        selectedOption.plan,
+        targetGuests,
+        freshMeta.tables,
+        freshMeta.zones,
+        exec.atHour,
+      );
+      if (!verifiedEval.valid || verifiedEval.hardViolationCount > 0) {
+        return errorResponse(
+          422,
+          'SELECTED_OPTION_INVALID',
+          'Selected repair alternative failed independent hard-constraint verification.',
+          { violations: verifiedEval.violations },
+        );
+      }
+
+      const committed = await repo.commitPlanTransaction({
+        weddingId,
+        ownerId: plannerId,
+        executionId,
+        workflowType: 'LATE_RSVP',
+        expectedBaseVersion,
+        expectedWeddingRevision,
+        plan: selectedOption.plan,
+        evaluation: verifiedEval,
+        selectedOptionId: selectedOption.optionId,
+        diff: selectedOption.movedGuests,
+        existingMovedCount: selectedOption.existingMovedCount,
+        options: candidate.options,
+        updatedGuests: targetGuests,
+      });
+
+      if (!committed.committed) {
+        console.info(
+          JSON.stringify({
+            event: 'API_COMMIT_REPAIR_OPTION',
+            weddingId,
+            executionId,
+            optionId,
+            outcome: 'CONFLICT',
+            durationMs: Date.now() - startedAt,
+          }),
+        );
+        return errorResponse(
+          409,
+          'STALE_BASE_VERSION',
+          'Concurrent plan update detected during commit. Reload the latest plan and retry.',
+        );
+      }
+
+      console.info(
+        JSON.stringify({
+          event: 'API_COMMIT_REPAIR_OPTION',
+          weddingId,
+          executionId,
+          optionId: selectedOption.optionId,
+          strategy: selectedOption.strategy,
+          planVersion: committed.planVersion,
+          existingMovedCount: selectedOption.existingMovedCount,
+          idempotentReplay: committed.idempotentReplay,
+          outcome: 'COMMITTED',
+          durationMs: Date.now() - startedAt,
+        }),
+      );
+
+      return jsonResponse(200, {
+        committed: true,
+        executionId,
+        optionId: selectedOption.optionId,
+        strategy: selectedOption.strategy,
+        planVersion: committed.planVersion,
+        idempotentReplay: committed.idempotentReplay,
+      });
+    }
 
     // GET /weddings/{weddingId}/executions/{executionId}
-    const executionId = event.pathParameters?.executionId;
     if (executionId) {
       const exec = await repo.getExecutionRecord(weddingId, executionId, true);
       if (!exec) {
@@ -158,7 +353,17 @@ export function createApiPlansHandler(deps: ApiPlansDependencies) {
       }
 
       let planPayload: Record<string, unknown> | undefined;
-      if (
+      if (resolvedExec.status === 'AWAITING_SELECTION') {
+        const staged = await repo.getStagingCandidate(weddingId, executionId);
+        if (staged) {
+          planPayload = {
+            options: staged.options ?? [],
+            strategyAudit: staged.strategyAudit ?? [],
+            expectedBaseVersion: resolvedExec.expectedBaseVersion,
+            expectedWeddingRevision: resolvedExec.expectedWeddingRevision,
+          };
+        }
+      } else if (
         resolvedExec.status === 'SUCCEEDED' &&
         resolvedExec.resultPlanVersion
       ) {
@@ -185,6 +390,10 @@ export function createApiPlansHandler(deps: ApiPlansDependencies) {
         status: resolvedExec.status,
         failureCategory: resolvedExec.failureCategory,
         currentStep: resolvedExec.currentStep,
+        expectedBaseVersion: resolvedExec.expectedBaseVersion,
+        expectedWeddingRevision: resolvedExec.expectedWeddingRevision,
+        commitMode: resolvedExec.commitMode,
+        selectedOptionId: resolvedExec.selectedOptionId,
         resultPlanVersion: resolvedExec.resultPlanVersion,
         violations: resolvedExec.violations,
         diagnostics: resolvedExec.diagnostics,

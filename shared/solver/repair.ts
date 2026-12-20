@@ -8,6 +8,7 @@ import type {
   OptimalityGuarantee,
   RepairOption,
   RepairResult,
+  RepairStrategyAuditEntry,
   RepairStrategyKind,
   SeatAssignment,
   SeatingPlan,
@@ -369,11 +370,13 @@ function runMinimalSwapStrategy(
   const prng = createPrng(seed + 17);
   const newGuestIds = new Set(newGuests.map((g) => g.id));
   const orderedNew = sortArrivingGuests(newGuests, policy);
+  let optionalImprovingSwapsUsed = 0;
 
   for (const incoming of orderedNew) {
-    // Try direct placement if an open compatible seat already exists
+    // Evaluate best direct open seat first to know whether a 1-guest swap is necessary or improves cohesion/warmth
     let bestDirect: SeatingTable | null = null;
-    let bestScore = Number.NEGATIVE_INFINITY;
+    let bestDirectScore = Number.NEGATIVE_INFINITY;
+    let bestDirectHasAffinity = false;
     for (const table of tables) {
       const occupants = state.tableOccupants.get(table.id) ?? new Set<GuestId>();
       if (
@@ -389,19 +392,37 @@ function runMinimalSwapStrategy(
         continue;
       }
       let score = 0;
+      let hasAffinity = false;
       for (const occId of occupants) {
-        if (guestById.get(occId)?.familyId === incoming.familyId) score += 50;
+        if (guestById.get(occId)?.familyId === incoming.familyId) {
+          score += 50;
+          hasAffinity = true;
+        }
+        if (incoming.keepClose.includes(occId)) {
+          score += 24;
+          hasAffinity = true;
+        }
       }
       const thermal = warmthMap.tables[table.id];
       if (wantsWarmth(incoming) && thermal) score += thermal.warmthScore * 0.6;
       score += prng.next() * 0.25;
-      if (score > bestScore) {
-        bestScore = score;
+      if (score > bestDirectScore) {
+        bestDirectScore = score;
         bestDirect = table;
+        bestDirectHasAffinity = hasAffinity;
       }
     }
 
-    if (bestDirect) {
+    // Check if an optional single 1-hop swap yields meaningfully better family/keep-close or warmth placement.
+    // Strategy B caps optional improving swaps at 1 so multi-guest consolidation remains Strategy C (local_reshuffle).
+    const wantsOptionalUpgrade =
+      bestDirect !== null &&
+      optionalImprovingSwapsUsed < 1 &&
+      (!bestDirectHasAffinity ||
+        (wantsWarmth(incoming) &&
+          !(warmthMap.tables[bestDirect.id]?.isWarm ?? false)));
+
+    if (bestDirect && !wantsOptionalUpgrade) {
       placeInState(state, incoming.id, bestDirect);
       reasonByGuest.set(
         incoming.id,
@@ -416,6 +437,7 @@ function runMinimalSwapStrategy(
       targetTable: SeatingTable;
       altTable: SeatingTable;
       cost: number;
+      targetScore: number;
     } | null = null;
 
     for (const targetTable of tables) {
@@ -433,6 +455,7 @@ function runMinimalSwapStrategy(
         if (newGuestIds.has(occId)) continue;
         const occ = guestById.get(occId);
         if (!occ) continue;
+        if (occ.familyId === incoming.familyId) continue;
 
         if (
           !isHardValidPlacement(
@@ -445,6 +468,26 @@ function runMinimalSwapStrategy(
             occId,
           )
         ) {
+          continue;
+        }
+
+        let targetScore = 0;
+        for (const otherId of occupants) {
+          if (otherId === occId) continue;
+          if (guestById.get(otherId)?.familyId === incoming.familyId) {
+            targetScore += 50;
+          }
+          if (incoming.keepClose.includes(otherId)) {
+            targetScore += 24;
+          }
+        }
+        const targetThermal = warmthMap.tables[targetTable.id];
+        if (wantsWarmth(incoming) && targetThermal) {
+          targetScore += targetThermal.warmthScore * 0.6;
+        }
+
+        // If a direct seat already exists, only consider swaps that clearly improve affinity/warmth
+        if (bestDirect && targetScore <= bestDirectScore + 15) {
           continue;
         }
 
@@ -463,8 +506,13 @@ function runMinimalSwapStrategy(
             )
           ) {
             const cost = moveCostWeight(occ, policy);
-            if (!best1Hop || cost < best1Hop.cost) {
-              best1Hop = { evict: occ, targetTable, altTable, cost };
+            if (
+              !best1Hop ||
+              (bestDirect
+                ? targetScore - cost > best1Hop.targetScore - best1Hop.cost
+                : cost < best1Hop.cost)
+            ) {
+              best1Hop = { evict: occ, targetTable, altTable, cost, targetScore };
             }
           }
         }
@@ -472,15 +520,27 @@ function runMinimalSwapStrategy(
     }
 
     if (best1Hop) {
+      if (bestDirect !== null) {
+        optionalImprovingSwapsUsed += 1;
+      }
       placeInState(state, best1Hop.evict.id, best1Hop.altTable);
       placeInState(state, incoming.id, best1Hop.targetTable);
       reasonByGuest.set(
         best1Hop.evict.id,
-        `Minimal 1-hop swap: relocated from ${best1Hop.targetTable.label ?? best1Hop.targetTable.id} to ${best1Hop.altTable.label ?? best1Hop.altTable.id} to open a constraint-valid seat for ${incoming.name}.`,
+        `Minimal 1-hop swap: relocated from ${best1Hop.targetTable.label ?? best1Hop.targetTable.id} to ${best1Hop.altTable.label ?? best1Hop.altTable.id} to open a better-fit seat for ${incoming.name}.`,
       );
       reasonByGuest.set(
         incoming.id,
         `Seated at ${best1Hop.targetTable.label ?? best1Hop.targetTable.id} via 1-guest minimal swap.`,
+      );
+      continue;
+    }
+
+    if (bestDirect) {
+      placeInState(state, incoming.id, bestDirect);
+      reasonByGuest.set(
+        incoming.id,
+        `Placed directly into open seat at ${bestDirect.label ?? bestDirect.id}.`,
       );
       continue;
     }
@@ -931,7 +991,8 @@ export function repairLateRsvp(
   const newGuestIds = new Set(newGuests.map((g) => g.id));
 
   const rawOptions: RepairOption[] = [];
-  const seenFingerprints = new Set<string>();
+  const seenFingerprints = new Map<string, string>();
+  const strategyAudit: RepairStrategyAuditEntry[] = [];
 
   const registerOption = (
     optionId: string,
@@ -939,9 +1000,25 @@ export function repairLateRsvp(
     label: string,
     candidate: StrategyCandidate | null,
   ) => {
-    if (!candidate) return;
+    if (!candidate) {
+      strategyAudit.push({
+        strategy,
+        status: 'infeasible',
+        note: `${label} could not place arriving guest(s) under its move scope without violating hard constraints.`,
+      });
+      return;
+    }
     const fp = planFingerprint(candidate.plan);
-    if (seenFingerprints.has(fp)) return;
+    const existingOptionId = seenFingerprints.get(fp);
+    if (existingOptionId) {
+      strategyAudit.push({
+        strategy,
+        status: 'deduplicated_equivalent',
+        equivalentToOptionId: existingOptionId,
+        note: `${label} produced the exact same table assignments as "${existingOptionId}" and was deduplicated.`,
+      });
+      return;
+    }
 
     // Independent validation of every candidate plan
     const evaluation = evaluatePlan(
@@ -952,9 +1029,16 @@ export function repairLateRsvp(
       atHour,
       options,
     );
-    if (!evaluation.valid) return;
+    if (!evaluation.valid) {
+      strategyAudit.push({
+        strategy,
+        status: 'infeasible',
+        note: `${label} candidate rejected by independent hard-constraint validation (${evaluation.hardViolationCount} violation(s)).`,
+      });
+      return;
+    }
 
-    seenFingerprints.add(fp);
+    seenFingerprints.set(fp, optionId);
     const {
       moves,
       newGuestAssignments,
@@ -1012,6 +1096,13 @@ export function repairLateRsvp(
       rulesRestored,
       optimalityGuarantee,
       explanation,
+    });
+
+    strategyAudit.push({
+      strategy,
+      status: 'produced',
+      optionId,
+      note: `${label} produced valid option "${optionId}" (${existingMovedCount} existing guest(s) moved, score ${evaluation.score}/100).`,
     });
   };
 
@@ -1131,6 +1222,7 @@ export function repairLateRsvp(
           },
     bestOption: topOptions[0] ?? null,
     options: topOptions,
+    strategyAudit,
     seed,
     explanation: {
       subject: '',

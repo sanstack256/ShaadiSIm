@@ -13,10 +13,12 @@ import type {
   EvaluationResult,
   Guest,
   HallZone,
+  LateRsvpCommitMode,
   LateRsvpDelta,
   MoveRecord,
   PersistedPlanRecord,
   RepairOption,
+  RepairStrategyAuditEntry,
   SeatingPlan,
   SeatingTable,
   WorkflowExecutionRecord,
@@ -74,6 +76,7 @@ export interface StagingCandidateItem {
   readonly diff?: readonly MoveRecord[];
   readonly existingMovedCount?: number;
   readonly options?: readonly RepairOption[];
+  readonly strategyAudit?: readonly RepairStrategyAuditEntry[];
   readonly updatedGuests?: readonly Guest[];
   readonly expiresAt: number;
 }
@@ -313,6 +316,7 @@ export class ShaadiSimRepository {
     expectedWeddingRevision: number;
     seed: number;
     atHour: number;
+    commitMode?: LateRsvpCommitMode;
     delta?: LateRsvpDelta;
   }): Promise<ExecutionItem> {
     const pk = weddingPk(params.weddingId);
@@ -338,6 +342,7 @@ export class ShaadiSimRepository {
       expectedWeddingRevision: params.expectedWeddingRevision,
       seed: params.seed,
       atHour: params.atHour,
+      ...(params.commitMode ? { commitMode: params.commitMode } : {}),
       ...(params.delta ? { delta: params.delta } : {}),
       startedAt,
     };
@@ -545,6 +550,34 @@ export class ShaadiSimRepository {
     return (res.Item as StagingEvaluationItem | undefined) ?? null;
   }
 
+  async markExecutionAwaitingSelection(
+    weddingId: string,
+    executionId: string,
+  ): Promise<void> {
+    try {
+      await this.docClient.send(
+        new UpdateCommand({
+          TableName: this.tableName,
+          Key: { PK: weddingPk(weddingId), SK: execSk(executionId) },
+          UpdateExpression:
+            'SET #status = :awaiting, currentStep = :step',
+          ConditionExpression: '#status IN (:starting, :running)',
+          ExpressionAttributeNames: { '#status': 'status' },
+          ExpressionAttributeValues: {
+            ':awaiting': 'AWAITING_SELECTION',
+            ':starting': 'STARTING',
+            ':running': 'RUNNING',
+            ':step': 'AWAITING_SELECTION',
+          },
+        }),
+      );
+    } catch (error) {
+      if (!isTransactionConditionError(error)) {
+        throw error;
+      }
+    }
+  }
+
   async commitPlanTransaction(params: {
     weddingId: string;
     ownerId: string;
@@ -554,6 +587,7 @@ export class ShaadiSimRepository {
     expectedWeddingRevision: number;
     plan: SeatingPlan;
     evaluation: EvaluationResult;
+    selectedOptionId?: string;
     diff?: readonly MoveRecord[];
     existingMovedCount?: number;
     options?: readonly RepairOption[];
@@ -635,17 +669,22 @@ export class ShaadiSimRepository {
         Update: {
           TableName: this.tableName,
           Key: { PK: pk, SK: execSk(params.executionId) },
-          UpdateExpression:
-            'SET #status = :succeeded, resultPlanVersion = :nextVersion, currentStep = :step, completedAt = :now',
-          ConditionExpression: '#status IN (:starting, :running)',
+          UpdateExpression: params.selectedOptionId
+            ? 'SET #status = :succeeded, resultPlanVersion = :nextVersion, selectedOptionId = :optId, currentStep = :step, completedAt = :now'
+            : 'SET #status = :succeeded, resultPlanVersion = :nextVersion, currentStep = :step, completedAt = :now',
+          ConditionExpression: '#status IN (:starting, :running, :awaiting)',
           ExpressionAttributeNames: { '#status': 'status' },
           ExpressionAttributeValues: {
             ':succeeded': 'SUCCEEDED',
             ':starting': 'STARTING',
             ':running': 'RUNNING',
+            ':awaiting': 'AWAITING_SELECTION',
             ':nextVersion': nextVersion,
             ':step': 'COMPLETED',
             ':now': now,
+            ...(params.selectedOptionId
+              ? { ':optId': params.selectedOptionId }
+              : {}),
           },
         },
       },
@@ -743,6 +782,7 @@ export class ShaadiSimRepository {
       ':now': completedAt,
       ':starting': 'STARTING',
       ':running': 'RUNNING',
+      ':awaiting': 'AWAITING_SELECTION',
     };
 
     if (params.error) {
@@ -770,7 +810,7 @@ export class ShaadiSimRepository {
             SK: execSk(params.executionId),
           },
           UpdateExpression: `SET ${sets.join(', ')}`,
-          ConditionExpression: '#status IN (:starting, :running)',
+          ConditionExpression: '#status IN (:starting, :running, :awaiting)',
           ExpressionAttributeNames: names,
           ExpressionAttributeValues: values,
         }),

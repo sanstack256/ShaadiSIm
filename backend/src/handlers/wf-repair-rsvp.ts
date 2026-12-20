@@ -15,6 +15,7 @@ export interface RepairRsvpOutput {
 
 export function createWfRepairRsvpHandler(getRepo: () => ShaadiSimRepository) {
   return async (input: WorkflowPointerInput): Promise<RepairRsvpOutput> => {
+    const startedAt = Date.now();
     const repo = getRepo();
     await repo.updateExecutionStep(
       input.weddingId,
@@ -50,6 +51,17 @@ export function createWfRepairRsvpHandler(getRepo: () => ShaadiSimRepository) {
     );
 
     if (!repair.feasible || !repair.bestOption) {
+      console.info(
+        JSON.stringify({
+          event: 'WF_REPAIR_LATE_RSVP',
+          weddingId: input.weddingId,
+          executionId: input.executionId,
+          feasible: false,
+          status: repair.status,
+          optionCount: 0,
+          durationMs: Date.now() - startedAt,
+        }),
+      );
       return {
         feasible: false,
         diagnostics: repair.feasibility.diagnostics,
@@ -74,9 +86,23 @@ export function createWfRepairRsvpHandler(getRepo: () => ShaadiSimRepository) {
         diff: repair.bestOption.movedGuests,
         existingMovedCount: repair.bestOption.existingMovedCount,
         options: repair.options,
+        strategyAudit: repair.strategyAudit,
         updatedGuests,
       },
       input.weddingId,
+    );
+
+    console.info(
+      JSON.stringify({
+        event: 'WF_REPAIR_LATE_RSVP',
+        weddingId: input.weddingId,
+        executionId: input.executionId,
+        feasible: true,
+        optionCount: repair.options.length,
+        strategies: repair.options.map((o) => o.strategy),
+        existingMovedCount: repair.bestOption.existingMovedCount,
+        durationMs: Date.now() - startedAt,
+      }),
     );
 
     return {

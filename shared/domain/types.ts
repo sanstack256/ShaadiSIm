@@ -412,6 +412,14 @@ export interface RepairOption {
   readonly explanation: StructuredExplanation;
 }
 
+export interface RepairStrategyAuditEntry {
+  readonly strategy: RepairStrategyKind;
+  readonly status: 'produced' | 'deduplicated_equivalent' | 'infeasible';
+  readonly optionId?: string;
+  readonly equivalentToOptionId?: string;
+  readonly note: string;
+}
+
 export interface RepairResult {
   readonly feasible: boolean;
   readonly status: FeasibilityStatus;
@@ -419,6 +427,7 @@ export interface RepairResult {
   readonly feasibility: FeasibilityResult;
   readonly bestOption: RepairOption | null;
   readonly options: readonly RepairOption[];
+  readonly strategyAudit?: readonly RepairStrategyAuditEntry[];
   readonly seed: number;
   readonly explanation: StructuredExplanation;
 }
@@ -428,9 +437,12 @@ export type WorkflowType = 'AUTO_SEAT' | 'LATE_RSVP';
 export type WorkflowStatus =
   | 'STARTING'
   | 'RUNNING'
+  | 'AWAITING_SELECTION'
   | 'SUCCEEDED'
   | 'FAILED'
   | 'CONFLICT';
+
+export type LateRsvpCommitMode = 'auto' | 'preview';
 
 export type WorkflowFailureCategory =
   | 'INFEASIBLE'
@@ -461,6 +473,8 @@ export interface WorkflowExecutionRecord {
   readonly currentStep: string;
   readonly expectedBaseVersion: number;
   readonly expectedWeddingRevision: number;
+  readonly commitMode?: LateRsvpCommitMode;
+  readonly selectedOptionId?: string;
   readonly resultPlanVersion?: number;
   readonly violations?: readonly ConstraintViolation[];
   readonly diagnostics?: readonly string[];

@@ -4,7 +4,11 @@ import {
 } from '../lib/dynamodb';
 import type { WorkflowPointerInput } from './wf-validate-input';
 
-export type PersistAction = 'COMMIT_PLAN' | 'RECORD_INFEASIBLE' | 'RECORD_ERROR';
+export type PersistAction =
+  | 'COMMIT_PLAN'
+  | 'STAGE_OPTIONS'
+  | 'RECORD_INFEASIBLE'
+  | 'RECORD_ERROR';
 
 export interface PersistResultInput extends WorkflowPointerInput {
   readonly action: PersistAction;
@@ -43,6 +47,43 @@ export function createWfPersistResultHandler(getRepo: () => ShaadiSimRepository)
   return async (input: PersistResultInput): Promise<PersistResultOutput> => {
     const startedAt = Date.now();
     const repo = getRepo();
+
+    if (input.action === 'STAGE_OPTIONS') {
+      const [candidate, evalItem] = await Promise.all([
+        repo.getStagingCandidate(input.weddingId, input.executionId),
+        repo.getStagingEvaluation(input.weddingId, input.executionId),
+      ]);
+
+      if (!candidate || !evalItem || !evalItem.evaluation.valid) {
+        await repo.markExecutionTerminal({
+          weddingId: input.weddingId,
+          executionId: input.executionId,
+          status: 'FAILED',
+          failureCategory: 'INFEASIBLE',
+          error: 'No valid repair alternatives were staged for selection.',
+        });
+        return { action: 'STAGE_OPTIONS', committed: false };
+      }
+
+      await repo.markExecutionAwaitingSelection(
+        input.weddingId,
+        input.executionId,
+      );
+
+      console.info(
+        JSON.stringify({
+          event: 'WF_PERSIST_RESULT',
+          action: 'STAGE_OPTIONS',
+          weddingId: input.weddingId,
+          executionId: input.executionId,
+          persistenceOutcome: 'AWAITING_SELECTION',
+          optionCount: candidate.options?.length ?? 0,
+          durationMs: Date.now() - startedAt,
+        }),
+      );
+
+      return { action: 'STAGE_OPTIONS', committed: false };
+    }
 
     if (input.action === 'COMMIT_PLAN') {
       await repo.updateExecutionStep(

@@ -495,10 +495,11 @@ Resources:
           LATE_RSVP_STATE_MACHINE_ARN: !Ref ShaadiSimLateRsvpStateMachine
       Policies:
         - Statement:
-            - Sid: PlansAndExecutionsReadReconcile
+            - Sid: PlansAndExecutionsReadReconcileCommit
               Effect: Allow
               Action:
                 - dynamodb:GetItem
+                - dynamodb:PutItem
                 - dynamodb:Query
                 - dynamodb:UpdateItem
               Resource: !GetAtt ShaadiSimTable.Arn
@@ -516,6 +517,12 @@ Resources:
             ApiId: !Ref ShaadiSimHttpApi
             Path: /weddings/{weddingId}/executions/{executionId}
             Method: GET
+        PostCommitExecution:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ShaadiSimHttpApi
+            Path: /weddings/{weddingId}/executions/{executionId}/commit
+            Method: POST
         GetLatestPlan:
           Type: HttpApi
           Properties:

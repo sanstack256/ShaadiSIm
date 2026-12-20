@@ -90,3 +90,6 @@
 - The score uses hard rules marked as failed by the rule summary to choose red. Waiting guests still appear as a capacity warning. Score values and evaluation logic are unchanged.
 - Capped Vitest at two workers after parallel full-fixture UI tests timed out under default concurrency. The suite allows 10 seconds per test for full-roster interactions, including switching the 40-table List view and completing mocked Late RSVP.
 - Chrome verified both desktop Hall layouts and the mobile panel switch. Reduced-motion landing screenshots from before and after the redesign matched pixel for pixel at 1440 px and 390 px. AWS workflow verification used the existing mocked integration tests.
+
+- Print uses the committed Hall roster and plan version, including during a Late RSVP preview. Screen and print share layout geometry. The blueprint extends the screen crop to the actual door and open-side position, and the print portal freezes the selected options and plan for each job.
+- Print uses browser page counters to report the physical sheet total in the blueprint’s page margin and page totals in the footer. The title block identifies the blueprint as Sheet 1. The diagram falls back to table numbers if family labels cannot fit even at 8 units.

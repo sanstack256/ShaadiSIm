@@ -845,6 +845,19 @@ describe('Stage 5 Component: Hall Late RSVP entry, comparison, preview & commit'
     expect(previewBanner).toHaveTextContent(/Original Plan v1 is unchanged/i);
     expect(commitSpy).not.toHaveBeenCalled();
 
+    // Printing during a preview uses the committed roster and version.
+    fireEvent.click(screen.getByRole('button', { name: 'Open navigation menu' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Print seating plan' }));
+    const printDialog = screen.getByRole('dialog', { name: 'Print seating plan' });
+    expect(printDialog).toHaveTextContent('The Late RSVP preview is excluded.');
+    vi.spyOn(window, 'print').mockImplementation(() => undefined);
+    fireEvent.click(within(printDialog).getByRole('button', { name: 'Print' }));
+    const output = document.getElementById('print-root');
+    expect(output?.querySelector('[data-print-title-block]')).toHaveTextContent('Plan v1');
+    expect(output).not.toHaveTextContent('Arjun Sharma');
+    fireEvent(window, new Event('afterprint'));
+    fireEvent.click(within(printDialog).getByRole('button', { name: 'Cancel' }));
+
     // Confirm & Commit selected alternative
     fireEvent.click(
       within(previewBanner).getByRole('button', { name: /Confirm & Commit/i }),

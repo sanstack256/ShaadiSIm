@@ -1,3 +1,4 @@
+import { AISLE, DOOR, getHallViewBox, MANDAP, OPEN_SIDE } from './hallGeometry';
 import { useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import {
   Accessibility,
@@ -23,9 +24,6 @@ import {
   getZoneStrengthAtHour,
 } from '../../../shared/solver';
 import {
-  VENUE_AISLE_BOUNDS,
-  VENUE_DOOR_POINT,
-  VENUE_OPEN_SIDE_X,
   type FamilyMeta,
 } from '../../fixtures/demoWedding';
 import { cn } from '../../utils/cn';
@@ -72,10 +70,6 @@ export interface HallFloorPlanProps {
   readonly onSeatSelectedGuestAtTable: (tableId: string) => void;
 }
 
-const VIEWBOX_PADDING = 24;
-const TABLE_OUTER_EXTENT = 60;
-const VISUAL_OPEN_SIDE_X = 1478;
-const VISUAL_DOOR_X = 136;
 
 export function HallFloorPlan({
   historyControls,
@@ -106,26 +100,7 @@ export function HallFloorPlan({
 
   const canvasRef = useRef<SVGSVGElement>(null);
 
-  // Fit viewBox tightly around tables + Mandap + Door + Open Side so everything fits large at 100%
-  const viewBoxMetrics = useMemo(() => {
-    let minX = VISUAL_DOOR_X;
-    let maxX = VISUAL_OPEN_SIDE_X + 6;
-    let minY = 72; // mandap top edge
-    let maxY = 932; // door & aisle label bottom edge
-
-    for (const t of tables) {
-      minX = Math.min(minX, t.x - TABLE_OUTER_EXTENT);
-      maxX = Math.max(maxX, t.x + TABLE_OUTER_EXTENT);
-      minY = Math.min(minY, t.y - TABLE_OUTER_EXTENT);
-      maxY = Math.max(maxY, t.y + TABLE_OUTER_EXTENT);
-    }
-
-    const x = minX - VIEWBOX_PADDING;
-    const y = minY - VIEWBOX_PADDING;
-    const width = maxX + VIEWBOX_PADDING - x;
-    const height = maxY + VIEWBOX_PADDING - y;
-    return { x, y, width, height, value: `${x} ${y} ${width} ${height}` };
-  }, [tables]);
+  const viewBoxMetrics = useMemo(() => getHallViewBox(tables), [tables]);
 
   const guestById = useMemo(
     () => new Map(guests.map((g) => [g.id, g])),
@@ -550,18 +525,15 @@ export function HallFloorPlan({
               {/* Mandap / stage at centre top */}
               <g data-venue-element="mandap">
                 <rect
-                  x={560}
-                  y={72}
-                  width={480}
-                  height={98}
+                  {...MANDAP}
                   rx={20}
                   fill="var(--app-panel-2)"
                   stroke="var(--app-line-strong)"
                   strokeWidth={1.5}
                 />
                 <text
-                  x={800}
-                  y={116}
+                  x={MANDAP.x + MANDAP.width / 2}
+                  y={MANDAP.y + 44}
                   textAnchor="middle"
                   fill="#2B1A1C"
                   fontFamily="Inter, sans-serif"
@@ -571,8 +543,8 @@ export function HallFloorPlan({
                   MANDAP
                 </text>
                 <text
-                  x={800}
-                  y={146}
+                  x={MANDAP.x + MANDAP.width / 2}
+                  y={MANDAP.y + 74}
                   textAnchor="middle"
                   fill="#6B5558"
                   fontFamily="Inter, sans-serif"
@@ -586,18 +558,18 @@ export function HallFloorPlan({
               {/* Central Accessibility Aisle (below tables, 6% opacity, no dashed border) */}
               <g data-venue-element="central-aisle">
                 <rect
-                  x={VENUE_AISLE_BOUNDS.xStart}
-                  y={VENUE_AISLE_BOUNDS.yStart}
-                  width={VENUE_AISLE_BOUNDS.xEnd - VENUE_AISLE_BOUNDS.xStart}
-                  height={900 - VENUE_AISLE_BOUNDS.yStart}
+                  x={AISLE.xStart}
+                  y={AISLE.yStart}
+                  width={AISLE.xEnd - AISLE.xStart}
+                  height={AISLE.screenEnd - AISLE.yStart}
                   rx={18}
                   fill={wheelchairViolations.length > 0 ? '#D3575B' : '#066A70'}
                   fillOpacity={0.06}
                   stroke="none"
                 />
                 <text
-                  x={800}
-                  y={922}
+                  x={(AISLE.xStart + AISLE.xEnd) / 2}
+                  y={AISLE.labelY}
                   textAnchor="middle"
                   fill={wheelchairViolations.length > 0 ? '#A8363B' : '#066A70'}
                   fontFamily="Inter, sans-serif"
@@ -675,7 +647,7 @@ export function HallFloorPlan({
 
                   {/* Animated entrance door wind streamlines */}
                   <path
-                    d={`M ${VENUE_DOOR_POINT.x} ${VENUE_DOOR_POINT.y} Q 190 800 420 675`}
+                    d={`M ${DOOR.point.x} ${DOOR.point.y} Q 190 800 420 675`}
                     fill="none"
                     stroke="#066A70"
                     strokeWidth={3}
@@ -684,7 +656,7 @@ export function HallFloorPlan({
                     opacity={0.75}
                   />
                   <path
-                    d={`M ${VENUE_DOOR_POINT.x + 20} ${VENUE_DOOR_POINT.y - 40} Q 210 730 435 760`}
+                    d={`M ${DOOR.point.x + 20} ${DOOR.point.y - 40} Q 210 730 435 760`}
                     fill="none"
                     stroke="#1CFFFF"
                     strokeWidth={3.5}
@@ -697,7 +669,7 @@ export function HallFloorPlan({
                   {[280, 460, 640, 820].map((yPos) => (
                     <path
                       key={`open-flow-${yPos}`}
-                      d={`M ${VENUE_OPEN_SIDE_X} ${yPos} C 1470 ${yPos - 18}, 1390 ${yPos + 18}, 1310 ${yPos}`}
+                      d={`M ${OPEN_SIDE.x} ${yPos} C 1470 ${yPos - 18}, 1390 ${yPos + 18}, 1310 ${yPos}`}
                       fill="none"
                       stroke="#066A70"
                       strokeWidth={2.5}
@@ -712,18 +684,15 @@ export function HallFloorPlan({
               {/* Entrance Door & Open Side structural markers (tucked close to table grid for max scale) */}
               <g data-venue-element="entrance-door">
                 <rect
-                  x={VISUAL_DOOR_X}
-                  y={890}
-                  width={176}
-                  height={40}
+                  {...DOOR.marker}
                   rx={10}
                   fill="var(--app-panel-2)"
                   stroke="var(--app-line-strong)"
                   strokeWidth={2}
                 />
                 <text
-                  x={VISUAL_DOOR_X + 88}
-                  y={915}
+                  x={DOOR.marker.x + DOOR.marker.width / 2}
+                  y={DOOR.marker.y + 25}
                   textAnchor="middle"
                   fill="var(--text-secondary)"
                   fontFamily="Inter, sans-serif"
@@ -736,23 +705,23 @@ export function HallFloorPlan({
 
               <g data-venue-element="open-side">
                 <line
-                  x1={VISUAL_OPEN_SIDE_X}
-                  y1={195}
-                  x2={VISUAL_OPEN_SIDE_X}
-                  y2={915}
+                  x1={OPEN_SIDE.screenX}
+                  y1={OPEN_SIDE.screenStart}
+                  x2={OPEN_SIDE.screenX}
+                  y2={OPEN_SIDE.screenEnd}
                   stroke="var(--app-line-strong)"
                   strokeWidth={5}
                   strokeDasharray="14 8"
                 />
                 <text
-                  x={VISUAL_OPEN_SIDE_X - 18}
+                  x={OPEN_SIDE.screenX - 18}
                   y={555}
                   textAnchor="middle"
                   fill="var(--text-secondary)"
                   fontFamily="Inter, sans-serif"
                   fontSize={15}
                   fontWeight={700}
-                  transform={`rotate(-90 ${VISUAL_OPEN_SIDE_X - 18} 555)`}
+                  transform={`rotate(-90 ${OPEN_SIDE.screenX - 18} 555)`}
                 >
                   OPEN WINTER SIDE (x=1560)
                 </text>
@@ -762,7 +731,7 @@ export function HallFloorPlan({
               {overlays.accessibility && (
                 <g data-overlay="accessibility">
                   <path
-                    d={`M ${VENUE_DOOR_POINT.x + 60} ${VENUE_DOOR_POINT.y - 10} L 800 920 L 800 260`}
+                    d={`M ${DOOR.point.x + 60} ${DOOR.point.y - 10} L 800 920 L 800 260`}
                     fill="none"
                     stroke={wheelchairViolations.length > 0 ? '#D3575B' : '#066A70'}
                     strokeWidth={4}

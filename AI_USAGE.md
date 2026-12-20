@@ -89,3 +89,5 @@ This file records AI tools used during the development of ShaadiSim, per Winter 
 ## Guided inner pages (2026-12-20)
 
 - **OpenAI Codex** redesigned the Hall, Demo, Simulator, inner-page dialogs, and fallback states. It added scoped styling, revised the UI tests for the new controls, and checked screenshots and interactions in Chrome.
+
+- **OpenAI Codex** implemented the local Hall print options, blueprint and seating lists, added committed-plan and privacy regression coverage, and checked the rendered print output in Chrome.

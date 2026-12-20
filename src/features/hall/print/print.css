@@ -1,0 +1,68 @@
+#print-root { display: none; }
+
+[data-surface="app"] .hall-print-options {
+  display: grid; gap: 16px; color: var(--text-primary); font: 400 var(--app-t-body) var(--font-ui);
+}
+.hall-print-thumbnail {
+  border: 1px solid var(--app-line); border-radius: 8px; padding: 8px; background: var(--app-panel-2);
+}
+.hall-print-options fieldset { border: 1px solid var(--app-line); border-radius: 8px; margin: 0; padding: 8px 12px; min-width: 0; }
+.hall-print-options legend { padding-inline: 4px; font-weight: 600; }
+.hall-print-options label { display: flex; align-items: center; gap: 8px; min-height: 32px; }
+.hall-print-options input { accent-color: var(--coral-700); flex: none; }
+.hall-print-checkboxes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 8px; }
+.hall-print-hint { color: var(--text-secondary); font-size: 12px; }
+.hall-print-note { padding: 8px 12px; border-radius: 8px; color: var(--st-info); background: var(--st-info-bg); }
+@media (pointer: coarse) { .hall-print-options label { min-height: 44px; } }
+@media (width < 480px) { .hall-print-checkboxes { grid-template-columns: 1fr; } }
+
+.print-blueprint-svg {
+  --blueprint-paper: #fff;
+  display: block; width: 100%; height: auto;
+  font-family: var(--font-ui, Inter, sans-serif);
+  color: #1d3a5f; fill: currentColor;
+}
+.print-blueprint-svg[data-classic="true"] {
+  --blueprint-paper: #1d3a5f;
+  color: #eaf2fb;
+}
+.print-blueprint-paper { fill: var(--blueprint-paper); }
+.print-family-label { paint-order: stroke; stroke: var(--blueprint-paper); stroke-width: 3; stroke-linejoin: round; }
+
+@page blueprint {
+  size: A4 landscape;
+  margin: 10mm;
+}
+
+@media print {
+  body:has(> #print-root) > :not(#print-root) { display: none !important; }
+  body:has(> #print-root), body:has(> #print-root)::before { background: white; }
+  body:has(> #print-root)::before { display: none; }
+  #print-root {
+    display: block; color: #000; background: white;
+    font: 400 10.5pt/1.4 var(--font-ui, Inter, sans-serif);
+  }
+  #print-root *, #print-root *::before, #print-root *::after { animation: none !important; box-shadow: none !important; }
+  .print-blueprint-page { page: blueprint; break-inside: avoid; }
+  .print-blueprint-page .print-blueprint-svg { max-height: 187mm; }
+  .print-blueprint-svg[data-classic="true"] { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .print-blueprint-page + .print-lists { break-before: page; }
+  .print-lists h1, .print-lists h2, .print-lists h3 { color: #000; letter-spacing: normal; }
+  .print-lists h1, .print-lists h2 { font: 700 20pt/1.15 var(--font-display, Fraunces, Georgia, serif); }
+  .print-lists h2 { font-size: 14pt; margin-block: 12pt 5pt; break-after: avoid; }
+  .print-lists h3 { font: 700 10.5pt/1.4 var(--font-ui, Inter, sans-serif); }
+  .print-document-title, .print-table-block, .print-lists tr, .print-quick-reference { break-inside: avoid; }
+  .print-document-title p, .print-table-block p, .print-quick-reference dd { color: #555; }
+  .print-lists table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  .print-lists thead { display: table-header-group; }
+  .print-lists th, .print-lists td { padding: 4pt; vertical-align: top; text-align: left; border-bottom: 1px solid #ccc; overflow-wrap: anywhere; }
+  .print-family-col { width: 22%; }
+  .print-tables-col, .print-refs-col { width: 15%; }
+  .print-table-block { border-bottom: 1px solid #ccc; padding-block: 5pt; }
+  .print-table-block ul, .print-waiting-list { margin: 2pt 0; padding-inline-start: 15pt; }
+  .print-table-block ul[data-two-columns="true"] { columns: 2; }
+  .print-table-block li { break-inside: avoid; }
+  .print-quick-reference { margin: 0; }
+  .print-quick-reference dt { font-weight: 700; margin-top: 4pt; }
+  .print-quick-reference dd { margin: 1pt 0 5pt; }
+}

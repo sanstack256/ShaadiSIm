@@ -1,3 +1,4 @@
+import { PrintSeatingModal } from '../features/hall/print/PrintSeatingModal';
 import { HallGuide } from '../features/hall/HallGuide';
 import {
   useCallback,
@@ -119,6 +120,8 @@ export function HallPage() {
   );
 
   const plan = history.present;
+  const [printOpen, setPrintOpen] = useState(false);
+  const closePrint = useCallback(() => setPrintOpen(false), []);
   const [atHour, setAtHour] = useState<number>(DEMO_DEFAULT_HOUR);
 
   const [overlays, setOverlays] = useState<HallOverlayFlags>({
@@ -225,6 +228,11 @@ export function HallPage() {
       ),
     [displayPlan, displayGuests, fixture.tables, fixture.zones, atHour],
   );
+
+  const committedPrintSource = useMemo(() => plan.version > 0 ? {
+    plan, guests, families, tables: fixture.tables, zones: fixture.zones, weddingName: fixture.fixtureLabel,
+    evaluation: previewRepairOption ? evaluatePlan(plan, guests, fixture.tables, fixture.zones, atHour) : evaluation,
+  } : null, [plan, guests, families, fixture, previewRepairOption, atHour, evaluation]);
 
   const rules = useMemo(
     () =>
@@ -1213,6 +1221,7 @@ export function HallPage() {
         actions={[
           { label: isDemoMode ? 'Exit Demo' : 'Demo Mode', onClick: toggleDemoMode },
           { label: 'Settings', ariaLabel: 'Open Hall settings', onClick: () => setSettingsOpen(true) },
+          { label: 'Print seating plan', onClick: () => setPrintOpen(true) },
           { label: 'AWS Stack', onClick: () => setArchitectureOpen(true) },
           ...(persistedWedding && persistedWedding.activePlanVersion >= 1
             ? [{ label: `History (v${persistedWedding.activePlanVersion})`, onClick: () => setVersionHistoryOpen(true) }]
@@ -1738,6 +1747,9 @@ export function HallPage() {
         historyLimit={history.limit}
         onResetDemo={handleResetDemo}
       />
+
+      <PrintSeatingModal open={printOpen} onClose={closePrint}
+        source={committedPrintSource} previewActive={Boolean(previewRepairOption)} />
 
       <ArchitectureModal appSurface
         open={architectureOpen}

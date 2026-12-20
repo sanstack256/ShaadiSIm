@@ -1,3 +1,4 @@
+import { getSeatPosition, TABLE_RADIUS } from './hallGeometry';
 import { memo, type DragEvent } from 'react';
 import type {
   ConstraintViolation,
@@ -36,8 +37,6 @@ export interface HallTableNodeProps {
   readonly onDropOnTable: (tableId: string, event: DragEvent<SVGGElement>) => void;
 }
 
-const TABLE_RADIUS = 52;
-const SEAT_RING_RADIUS = 50;
 const SEAT_DOT_RADIUS = 6.5;
 const BADGE_RADIUS = 8;
 
@@ -337,9 +336,7 @@ export const HallTableNode = memo(function HallTableNode({
 
       {/* 10 Distinct Seat Positions around circumference */}
       {slots.map((slot, index) => {
-        const angle = (index / Math.max(1, table.capacity)) * Math.PI * 2 - Math.PI / 2;
-        const sx = Math.cos(angle) * SEAT_RING_RADIUS;
-        const sy = Math.sin(angle) * SEAT_RING_RADIUS;
+        const { angle, x: sx, y: sy } = getSeatPosition(index, table.capacity);
         const seatId = `${table.id}-S${slot.seat}`;
 
         if (!slot.guest) {

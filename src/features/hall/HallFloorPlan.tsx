@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import {
   Accessibility,
   Flame,
@@ -72,6 +72,9 @@ export interface HallFloorPlanProps {
   readonly onSeatSelectedGuestAtTable: (tableId: string) => void;
 }
 
+const VIEWBOX_PADDING = 40;
+const TABLE_OUTER_EXTENT = 54;
+
 export function HallFloorPlan({
   historyControls,
   movedTableCue,
@@ -100,18 +103,27 @@ export function HallFloorPlan({
   const [dragOverTableId, setDragOverTableId] = useState<string | null>(null);
 
   const canvasRef = useRef<SVGSVGElement>(null);
-  useEffect(() => {
-    const svg = canvasRef.current;
-    if (!svg || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(([entry]) => {
-      if (!entry) return;
-      const { width, height } = entry.contentRect;
-      const scale = Math.min(width / 1600, height / 1000) * zoom;
-      if (scale > 0) svg.style.setProperty('--map-text-unit', `${1 / scale}px`);
-    });
-    observer.observe(svg);
-    return () => observer.disconnect();
-  }, [viewMode, zoom]);
+
+  // Fit viewBox tightly to content bounding box + 40 units padding on every side
+  const viewBoxMetrics = useMemo(() => {
+    let minX = 20; // entrance-door rect left edge
+    let maxX = VENUE_OPEN_SIDE_X + 4; // OPEN WINTER SIDE marker right edge
+    let minY = 40; // mandap top edge
+    let maxY = 980; // central aisle label bottom edge
+
+    for (const t of tables) {
+      minX = Math.min(minX, t.x - TABLE_OUTER_EXTENT);
+      maxX = Math.max(maxX, t.x + TABLE_OUTER_EXTENT);
+      minY = Math.min(minY, t.y - TABLE_OUTER_EXTENT);
+      maxY = Math.max(maxY, t.y + TABLE_OUTER_EXTENT);
+    }
+
+    const x = minX - VIEWBOX_PADDING;
+    const y = minY - VIEWBOX_PADDING;
+    const width = maxX + VIEWBOX_PADDING - x;
+    const height = maxY + VIEWBOX_PADDING - y;
+    return { x, y, width, height, value: `${x} ${y} ${width} ${height}` };
+  }, [tables]);
 
   const guestById = useMemo(
     () => new Map(guests.map((g) => [g.id, g])),
@@ -122,9 +134,32 @@ export function HallFloorPlan({
     [tables],
   );
 
+  // Paint selected table last so its 4-unit ring and elevation always sit above neighbours
+  const orderedTables = useMemo(() => {
+    if (!selectedTableId) return tables;
+    const rest: SeatingTable[] = [];
+    let selectedTable: SeatingTable | null = null;
+    for (const table of tables) {
+      if (table.id === selectedTableId) {
+        selectedTable = table;
+      } else {
+        rest.push(table);
+      }
+    }
+    return selectedTable ? [...rest, selectedTable] : tables;
+  }, [tables, selectedTableId]);
+
   // Build 10-seat slot arrays per table (memoised per plan change)
   const slotsByTable = useMemo(() => {
-    const map = new Map<string, { slots: SeatSlotOccupant[]; occupiedCount: number; familyNames: string[] }>();
+    const map = new Map<
+      string,
+      {
+        slots: SeatSlotOccupant[];
+        occupiedCount: number;
+        familyNames: string[];
+        guestNames: string[];
+      }
+    >();
     const seatLookup = new Map<string, Map<number, Guest>>();
     for (const [gid, assignment] of Object.entries(plan.seats)) {
       const guest = guestById.get(gid);
@@ -142,18 +177,25 @@ export function HallFloorPlan({
       const slots: SeatSlotOccupant[] = [];
       let occupiedCount = 0;
       const famSet = new Set<string>();
+      const guestNames: string[] = [];
       for (let s = 1; s <= table.capacity; s += 1) {
         const guest = tMap?.get(s) ?? null;
         if (guest) {
           occupiedCount += 1;
           const fam = families[guest.familyId];
           famSet.add(fam?.name ?? guest.familyId);
+          guestNames.push(guest.name);
           slots.push({ seat: s, guest, family: fam });
         } else {
           slots.push({ seat: s, guest: null });
         }
       }
-      map.set(table.id, { slots, occupiedCount, familyNames: [...famSet] });
+      map.set(table.id, {
+        slots,
+        occupiedCount,
+        familyNames: [...famSet],
+        guestNames,
+      });
     }
     return map;
   }, [tables, plan.seats, guestById, families]);
@@ -275,7 +317,8 @@ export function HallFloorPlan({
 
   return (
     <section
-      className="hall-floor" data-overlay-density={Object.values(overlays).filter(Boolean).length > 2 ? "high" : "normal"}
+      className="hall-floor"
+      data-overlay-density={Object.values(overlays).filter(Boolean).length > 2 ? 'high' : 'normal'}
       aria-label="Interactive wedding hall floor plan"
     >
       {/* Toolbar: 4 environmental overlays + View toggle + Zoom */}
@@ -378,15 +421,13 @@ export function HallFloorPlan({
               >
                 <Minus size={14} aria-hidden="true" />
               </button>
-              <span
-                className="tabular-nums hall-floor__zoom-level"
-              >
+              <span className="tabular-nums hall-floor__zoom-level">
                 {Math.round(zoom * 100)}%
               </span>
               <button
                 type="button"
                 className="hall-floor__zoom-btn"
-                onClick={() => setZoom((z) => Math.min(1.6, Number((z + 0.1).toFixed(2))))}
+                onClick={() => setZoom((z) => Math.min(2, Number((z + 0.1).toFixed(2))))}
                 aria-label="Zoom in hall canvas"
               >
                 <Plus size={14} aria-hidden="true" />
@@ -401,7 +442,9 @@ export function HallFloorPlan({
               </button>
             </div>
           )}
-          <div className="hall-floor__history" role="group" aria-label="Seating history">{historyControls}</div>
+          <div className="hall-floor__history" role="group" aria-label="Seating history">
+            {historyControls}
+          </div>
         </div>
       </div>
 
@@ -436,420 +479,439 @@ export function HallFloorPlan({
           onSeatSelectedGuestAtTable={onSeatSelectedGuestAtTable}
         />
       ) : (
-        <div className="hall-floor__viewport">
-          <svg ref={canvasRef}
-            viewBox="0 0 1600 1000"
-            className="hall-floor__svg" data-show-initials={zoom >= 1.4}
-            style={{ transform: `scale(${zoom})` }}
-            role="img"
-            aria-label={`Wedding hall floor plan with ${tables.length} tables and 400 seats`}
+        <>
+          <div
+            className={cn(
+              'hall-floor__viewport',
+              zoom > 1 && 'hall-floor__viewport--zoomed',
+            )}
           >
-            <defs>
-              <radialGradient id="hallHeaterGrad" cx="50%" cy="50%" r="50%">
-                <stop offset="0%" stopColor="#FF666D" stopOpacity="0.28" />
-                <stop offset="65%" stopColor="#FBBEBF" stopOpacity="0.2" />
-                <stop offset="100%" stopColor="#FBBEBF" stopOpacity="0" />
-              </radialGradient>
-              <pattern
-                id="hallTileGrid"
-                width="60"
-                height="60"
-                patternUnits="userSpaceOnUse"
-              >
-                <circle cx="1" cy="1" r="1.5" fill="var(--ink)" opacity=".06" />
-              </pattern>
-              <pattern
-                id="violationHatch"
-                width="10"
-                height="10"
-                patternUnits="userSpaceOnUse"
-                patternTransform="rotate(45)"
-              >
-                <rect width="10" height="10" fill="#FFFDF8" />
-                <line
-                  x1="0"
-                  y1="0"
-                  x2="0"
-                  y2="10"
-                  stroke="#D3575B"
-                  strokeWidth="3"
-                  strokeOpacity="0.4"
-                />
-              </pattern>
-            </defs>
-
-            {/* Floor reference grid */}
-            <rect width="1600" height="1000" fill="url(#hallTileGrid)" />
-
-            {/* Mandap / stage at centre top */}
-            <g data-venue-element="mandap">
-              <rect
-                x={560}
-                y={40}
-                width={480}
-                height={120}
-                rx={24}
-                fill="var(--app-panel-2)"
-                stroke="var(--app-line-strong)"
-                vectorEffect="non-scaling-stroke"
-              />
-              <text
-                x={800}
-                y={96}
-                textAnchor="middle"
-                fill="#2B1A1C"
-                fontFamily="Inter, sans-serif"
-                fontSize="28"
-                fontWeight="700"
-              >
-                MANDAP
-              </text>
-              <text
-                x={800}
-                y={128}
-                textAnchor="middle"
-                fill="#6B5558"
-                fontFamily="Inter, sans-serif"
-                fontSize="15"
-                fontWeight="600"
-              >
-                Front Stage · Warm Anchor
-              </text>
-            </g>
-
-            {/* Central Accessibility Aisle (distinct environmental region x=680..920) */}
-            <g data-venue-element="central-aisle">
-              <rect
-                x={VENUE_AISLE_BOUNDS.xStart}
-                y={VENUE_AISLE_BOUNDS.yStart}
-                width={VENUE_AISLE_BOUNDS.xEnd - VENUE_AISLE_BOUNDS.xStart}
-                height={VENUE_AISLE_BOUNDS.yEnd - VENUE_AISLE_BOUNDS.yStart}
-                rx={18}
-                fill={
-                  overlays.accessibility
-                    ? wheelchairViolations.length > 0
-                      ? 'url(#violationHatch)'
-                      : '#B5F5F4'
-                    : '#F3EBDD'
-                }
-                fillOpacity={overlays.accessibility ? 0.42 : 0.45}
-                stroke={
-                  overlays.accessibility
-                    ? wheelchairViolations.length > 0
-                      ? '#D3575B'
-                      : '#066A70'
-                    : 'rgba(43, 26, 28, 0.14)'
-                }
-                strokeWidth={overlays.accessibility ? 2 : 1}
-                strokeDasharray="10 8"
-              />
-              <text
-                x={800}
-                y={975}
-                textAnchor="middle"
-                fill={wheelchairViolations.length > 0 ? '#A8363B' : '#066A70'}
-                fontFamily="Inter, sans-serif"
-                fontSize="16"
-                fontWeight="700"
-              >
-                {wheelchairViolations.length > 0
-                  ? `ACCESSIBILITY ALERT (${wheelchairViolations.length} VIOLATION)`
-                  : 'FARAH’S CENTRAL ACCESSIBILITY AISLE'}
-              </text>
-            </g>
-
-            {/* Warmth Overlay (data-driven from zones + active hour strength) */}
-            {overlays.warmth && (
-              <g data-overlay="warmth">
-                {heaters.map((heater) => {
-                  const pt = heater.point;
-                  if (!pt) return null;
-                  const strength = getZoneStrengthAtHour(heater, atHour);
-                  const radius = (heater.radius ?? 260) * (0.75 + strength * 0.25) * 0.8;
-                  return (
-                    <g key={heater.id}>
-                      <circle
-                        cx={pt.x}
-                        cy={pt.y}
-                        r={radius}
-                        fill="url(#hallHeaterGrad)"
-                        opacity={Math.min(1, 0.35 + strength * 0.65)}
-                      />
-                      <circle
-                        cx={pt.x}
-                        cy={pt.y}
-                        r={18}
-                        fill="#FF666D"
-                        stroke="#2B1A1C"
-                        strokeWidth={2}
-                      />
-                      <text
-                        x={pt.x}
-                        y={pt.y + 5}
-                        textAnchor="middle"
-                        fill="#2B1A1C"
-                        fontFamily="Inter, sans-serif"
-                        fontSize="12"
-                        fontWeight="800"
-                      >
-                        H
-                      </text>
-                    </g>
-                  );
-                })}
-              </g>
-            )}
-
-            {/* Draught Overlay (derived from configured draught zones + animated flow paths) */}
-            {overlays.draught && (
-              <g data-overlay="draught">
-                {draughtZones.map((zone) => {
-                  if (!zone.polygon || zone.polygon.length < 3) return null;
-                  const pointsStr = zone.polygon
-                    .map((p) => `${p.x},${p.y}`)
-                    .join(' ');
-                  return (
-                    <polygon
-                      key={zone.id}
-                      points={pointsStr}
-                      fill="var(--st-info-bg)"
-                      fillOpacity={0.7}
-                      stroke="var(--st-info)"
-                      vectorEffect="non-scaling-stroke"
-                      strokeWidth={2}
-                      strokeDasharray="8 6"
-                    />
-                  );
-                })}
-
-                {/* Animated entrance door wind streamlines */}
-                <path
-                  d={`M ${VENUE_DOOR_POINT.x} ${VENUE_DOOR_POINT.y} Q 190 800 420 675`}
-                  fill="none"
-                  stroke="#066A70"
-                  strokeWidth={3}
-                  strokeLinecap="round"
-                  className="hall-floor__draught-flow"
-                  opacity={0.75}
-                />
-                <path
-                  d={`M ${VENUE_DOOR_POINT.x + 20} ${VENUE_DOOR_POINT.y - 40} Q 210 730 435 760`}
-                  fill="none"
-                  stroke="#1CFFFF"
-                  strokeWidth={3.5}
-                  strokeLinecap="round"
-                  className="hall-floor__draught-flow"
-                  opacity={0.85}
-                />
-
-                {/* Animated open-side winter inflow */}
-                {[280, 460, 640, 820].map((yPos) => (
-                  <path
-                    key={`open-flow-${yPos}`}
-                    d={`M ${VENUE_OPEN_SIDE_X} ${yPos} C 1470 ${yPos - 18}, 1390 ${yPos + 18}, 1310 ${yPos}`}
-                    fill="none"
-                    stroke="#066A70"
-                    strokeWidth={2.5}
-                    strokeLinecap="round"
-                    className="hall-floor__draught-flow"
-                    opacity={0.7}
-                  />
-                ))}
-              </g>
-            )}
-
-            {/* Entrance Door & Open Side structural markers (always visible) */}
-            <g data-venue-element="entrance-door">
-              <rect
-                x={20}
-                y={895}
-                width={150}
-                height={42}
-                rx={10}
-                fill="var(--app-panel-2)"
-                stroke="var(--app-line-strong)"
-                strokeWidth={2}
-              />
-              <text
-                x={95}
-                y={921}
-                textAnchor="middle"
-                fill="var(--text-secondary)"
-                fontFamily="Inter, sans-serif"
-                fontSize="13"
-                fontWeight="700"
-              >
-                ❄ DOOR (60,930)
-              </text>
-            </g>
-
-            <g data-venue-element="open-side">
-              <line
-                x1={VENUE_OPEN_SIDE_X}
-                y1={185}
-                x2={VENUE_OPEN_SIDE_X}
-                y2={930}
-                stroke="var(--app-line-strong)"
-                strokeWidth={6}
-                strokeDasharray="14 8"
-              />
-              <text
-                x={1542}
-                y={558}
-                textAnchor="middle"
-                fill="var(--text-secondary)"
-                fontFamily="Inter, sans-serif"
-                fontSize="14"
-                fontWeight="700"
-                transform="rotate(-90 1542 558)"
-              >
-                OPEN WINTER SIDE (x=1560)
-              </text>
-            </g>
-
-            {/* Accessibility Overlay: route from entrance door into central aisle & 6 accessible tables */}
-            {overlays.accessibility && (
-              <g data-overlay="accessibility">
-                <path
-                  d={`M ${VENUE_DOOR_POINT.x + 60} ${VENUE_DOOR_POINT.y - 10} L 800 920 L 800 260`}
-                  fill="none"
-                  stroke={wheelchairViolations.length > 0 ? '#D3575B' : '#066A70'}
-                  strokeWidth={4}
-                  strokeDasharray="10 8"
-                  strokeLinecap="round"
-                />
-                {accessibleTables.map((t) => (
+            <svg
+              ref={canvasRef}
+              viewBox={viewBoxMetrics.value}
+              className="hall-floor__svg"
+              data-show-initials={zoom >= 1.6 ? 'true' : 'false'}
+              data-overlay-warmth={overlays.warmth ? 'true' : 'false'}
+              data-overlay-draught={overlays.draught ? 'true' : 'false'}
+              data-overlay-accessibility={overlays.accessibility ? 'true' : 'false'}
+              style={
+                zoom !== 1
+                  ? { width: `${Math.round(zoom * 100)}%`, height: 'auto' }
+                  : undefined
+              }
+              role="img"
+              aria-label={`Wedding hall floor plan with ${tables.length} tables and 400 seats`}
+            >
+              <defs>
+                <radialGradient id="hallHeaterGrad" cx="50%" cy="50%" r="50%">
+                  <stop offset="0%" stopColor="#FF666D" stopOpacity="0.28" />
+                  <stop offset="65%" stopColor="#FBBEBF" stopOpacity="0.2" />
+                  <stop offset="100%" stopColor="#FBBEBF" stopOpacity="0" />
+                </radialGradient>
+                <pattern
+                  id="hallTileGrid"
+                  width="60"
+                  height="60"
+                  patternUnits="userSpaceOnUse"
+                >
+                  <circle cx="1" cy="1" r="1.5" fill="var(--ink)" opacity=".06" />
+                </pattern>
+                <pattern
+                  id="violationHatch"
+                  width="10"
+                  height="10"
+                  patternUnits="userSpaceOnUse"
+                  patternTransform="rotate(45)"
+                >
+                  <rect width="10" height="10" fill="#FFFDF8" />
                   <line
-                    key={`acc-branch-${t.id}`}
-                    x1={800}
-                    y1={t.y}
-                    x2={t.x}
-                    y2={t.y}
-                    stroke="#066A70"
-                    strokeWidth={3}
-                    strokeDasharray="5 5"
+                    x1="0"
+                    y1="0"
+                    x2="0"
+                    y2="10"
+                    stroke="#D3575B"
+                    strokeWidth="3"
+                    strokeOpacity="0.4"
                   />
-                ))}
+                </pattern>
+              </defs>
+
+              {/* Floor reference grid */}
+              <rect
+                x={viewBoxMetrics.x}
+                y={viewBoxMetrics.y}
+                width={viewBoxMetrics.width}
+                height={viewBoxMetrics.height}
+                fill="url(#hallTileGrid)"
+              />
+
+              {/* Mandap / stage at centre top */}
+              <g data-venue-element="mandap">
+                <rect
+                  x={560}
+                  y={40}
+                  width={480}
+                  height={120}
+                  rx={24}
+                  fill="var(--app-panel-2)"
+                  stroke="var(--app-line-strong)"
+                  strokeWidth={1.5}
+                />
+                <text
+                  x={800}
+                  y={96}
+                  textAnchor="middle"
+                  fill="#2B1A1C"
+                  fontFamily="Inter, sans-serif"
+                  fontSize={28}
+                  fontWeight={700}
+                >
+                  MANDAP
+                </text>
+                <text
+                  x={800}
+                  y={128}
+                  textAnchor="middle"
+                  fill="#6B5558"
+                  fontFamily="Inter, sans-serif"
+                  fontSize={15}
+                  fontWeight={600}
+                >
+                  Front Stage · Warm Anchor
+                </text>
               </g>
-            )}
 
-            {/* 40 Memoised Round Tables */}
-            <g data-venue-element="tables-layer">
-              {tables.map((table) => {
-                const slotData = slotsByTable.get(table.id);
-                const dragCompat = dragCompatibilityByTable.get(table.id);
-                const dragStatus: DragTargetStatus = !draggingGuestId
-                  ? 'none'
-                  : dragCompat?.compatible
-                    ? 'compatible'
-                    : 'incompatible';
+              {/* Central Accessibility Aisle (below tables, 6% opacity, no dashed border) */}
+              <g data-venue-element="central-aisle">
+                <rect
+                  x={VENUE_AISLE_BOUNDS.xStart}
+                  y={VENUE_AISLE_BOUNDS.yStart}
+                  width={VENUE_AISLE_BOUNDS.xEnd - VENUE_AISLE_BOUNDS.xStart}
+                  height={VENUE_AISLE_BOUNDS.yEnd - VENUE_AISLE_BOUNDS.yStart}
+                  rx={18}
+                  fill={wheelchairViolations.length > 0 ? '#D3575B' : '#066A70'}
+                  fillOpacity={0.06}
+                  stroke="none"
+                />
+                <text
+                  x={800}
+                  y={975}
+                  textAnchor="middle"
+                  fill={wheelchairViolations.length > 0 ? '#A8363B' : '#066A70'}
+                  fontFamily="Inter, sans-serif"
+                  fontSize={14}
+                  fontWeight={700}
+                >
+                  {wheelchairViolations.length > 0
+                    ? `ACCESSIBILITY ALERT (${wheelchairViolations.length} VIOLATION)`
+                    : 'FARAH’S CENTRAL ACCESSIBILITY AISLE'}
+                </text>
+              </g>
 
-                return (
-                  <HallTableNode
-                    key={table.id}
-                    table={table}
-                    pulseKey={movedTableCue?.id === table.id ? movedTableCue.sequence : undefined}
-                    slots={slotData?.slots ?? []}
-                    occupiedCount={slotData?.occupiedCount ?? 0}
-                    thermal={evaluation.warmthMap.tables[table.id]}
-                    violations={violationsByTable.get(table.id) ?? []}
-                    selected={selectedTableId === table.id}
-                    highlighted={highlightedTableIds.has(table.id)}
-                    selectedGuestId={selectedGuestId}
-                    relatedGuestIds={relatedGuestIds}
-                    dragStatus={dragStatus}
-                    isDragOver={dragOverTableId === table.id}
-                    onSelect={onSelectTable}
-                    onHover={setHoveredTableId}
-                    onDragEnterTable={setDragOverTableId}
-                    onDragLeaveTable={(id) =>
-                      setDragOverTableId((prev) => (prev === id ? null : prev))
-                    }
-                    onDropOnTable={handleDropOnTable}
-                  />
-                );
-              })}
-            </g>
-
-            {/* Feuds Overlay (rendered above tables for clear visibility) */}
-            {overlays.feuds && (
-              <g data-overlay="feuds" pointerEvents="none">
-                {feudTethers.map((tether) => {
-                  const midX = (tether.x1 + tether.x2) / 2;
-                  const midY = (tether.y1 + tether.y2) / 2 - 35;
-                  return (
-                    <g key={tether.id} data-feud-violated={tether.violated ? 'true' : 'false'}>
-                      <path
-                        d={`M ${tether.x1} ${tether.y1} Q ${midX} ${midY} ${tether.x2} ${tether.y2}`}
-                        fill="none"
-                        stroke={tether.violated ? '#D3575B' : '#A8363B'}
-                        strokeWidth={2}
-                        vectorEffect="non-scaling-stroke"
-                        strokeDasharray={tether.violated ? undefined : '8 6'}
-                        opacity={tether.violated ? 1 : 0.72}
-                      />
-                      {tether.violated && (
+              {/* Warmth Overlay (data-driven from zones + active hour strength) */}
+              {overlays.warmth && (
+                <g data-overlay="warmth">
+                  {heaters.map((heater) => {
+                    const pt = heater.point;
+                    if (!pt) return null;
+                    const strength = getZoneStrengthAtHour(heater, atHour);
+                    const radius = (heater.radius ?? 260) * (0.75 + strength * 0.25) * 0.8;
+                    return (
+                      <g key={heater.id}>
                         <circle
-                          cx={tether.x1}
-                          cy={tether.y1 - 56}
-                          r={6}
-                          fill="#D3575B"
+                          cx={pt.x}
+                          cy={pt.y}
+                          r={radius}
+                          fill="url(#hallHeaterGrad)"
+                          opacity={Math.min(1, 0.35 + strength * 0.65)}
+                        />
+                        <circle
+                          cx={pt.x}
+                          cy={pt.y}
+                          r={18}
+                          fill="#FF666D"
                           stroke="#2B1A1C"
                           strokeWidth={2}
                         />
-                      )}
-                    </g>
+                        <text
+                          x={pt.x}
+                          y={pt.y + 5}
+                          textAnchor="middle"
+                          fill="#2B1A1C"
+                          fontFamily="Inter, sans-serif"
+                          fontSize={12}
+                          fontWeight={800}
+                        >
+                          H
+                        </text>
+                      </g>
+                    );
+                  })}
+                </g>
+              )}
+
+              {/* Draught Overlay (derived from configured draught zones + animated flow paths) */}
+              {overlays.draught && (
+                <g data-overlay="draught">
+                  {draughtZones.map((zone) => {
+                    if (!zone.polygon || zone.polygon.length < 3) return null;
+                    const pointsStr = zone.polygon
+                      .map((p) => `${p.x},${p.y}`)
+                      .join(' ');
+                    return (
+                      <polygon
+                        key={zone.id}
+                        points={pointsStr}
+                        fill="var(--st-info-bg)"
+                        fillOpacity={0.7}
+                        stroke="var(--st-info)"
+                        strokeWidth={1.5}
+                        strokeDasharray="8 6"
+                      />
+                    );
+                  })}
+
+                  {/* Animated entrance door wind streamlines */}
+                  <path
+                    d={`M ${VENUE_DOOR_POINT.x} ${VENUE_DOOR_POINT.y} Q 190 800 420 675`}
+                    fill="none"
+                    stroke="#066A70"
+                    strokeWidth={3}
+                    strokeLinecap="round"
+                    className="hall-floor__draught-flow"
+                    opacity={0.75}
+                  />
+                  <path
+                    d={`M ${VENUE_DOOR_POINT.x + 20} ${VENUE_DOOR_POINT.y - 40} Q 210 730 435 760`}
+                    fill="none"
+                    stroke="#1CFFFF"
+                    strokeWidth={3.5}
+                    strokeLinecap="round"
+                    className="hall-floor__draught-flow"
+                    opacity={0.85}
+                  />
+
+                  {/* Animated open-side winter inflow */}
+                  {[280, 460, 640, 820].map((yPos) => (
+                    <path
+                      key={`open-flow-${yPos}`}
+                      d={`M ${VENUE_OPEN_SIDE_X} ${yPos} C 1470 ${yPos - 18}, 1390 ${yPos + 18}, 1310 ${yPos}`}
+                      fill="none"
+                      stroke="#066A70"
+                      strokeWidth={2.5}
+                      strokeLinecap="round"
+                      className="hall-floor__draught-flow"
+                      opacity={0.7}
+                    />
+                  ))}
+                </g>
+              )}
+
+              {/* Entrance Door & Open Side structural markers (always visible) */}
+              <g data-venue-element="entrance-door">
+                <rect
+                  x={20}
+                  y={895}
+                  width={150}
+                  height={42}
+                  rx={10}
+                  fill="var(--app-panel-2)"
+                  stroke="var(--app-line-strong)"
+                  strokeWidth={2}
+                />
+                <text
+                  x={95}
+                  y={921}
+                  textAnchor="middle"
+                  fill="var(--text-secondary)"
+                  fontFamily="Inter, sans-serif"
+                  fontSize={13}
+                  fontWeight={700}
+                >
+                  ❄ DOOR (60,930)
+                </text>
+              </g>
+
+              <g data-venue-element="open-side">
+                <line
+                  x1={VENUE_OPEN_SIDE_X}
+                  y1={185}
+                  x2={VENUE_OPEN_SIDE_X}
+                  y2={930}
+                  stroke="var(--app-line-strong)"
+                  strokeWidth={6}
+                  strokeDasharray="14 8"
+                />
+                <text
+                  x={1542}
+                  y={558}
+                  textAnchor="middle"
+                  fill="var(--text-secondary)"
+                  fontFamily="Inter, sans-serif"
+                  fontSize={14}
+                  fontWeight={700}
+                  transform="rotate(-90 1542 558)"
+                >
+                  OPEN WINTER SIDE (x=1560)
+                </text>
+              </g>
+
+              {/* Accessibility Overlay: route from entrance door into central aisle & 6 accessible tables */}
+              {overlays.accessibility && (
+                <g data-overlay="accessibility">
+                  <path
+                    d={`M ${VENUE_DOOR_POINT.x + 60} ${VENUE_DOOR_POINT.y - 10} L 800 920 L 800 260`}
+                    fill="none"
+                    stroke={wheelchairViolations.length > 0 ? '#D3575B' : '#066A70'}
+                    strokeWidth={4}
+                    strokeDasharray="10 8"
+                    strokeLinecap="round"
+                  />
+                  {accessibleTables.map((t) => (
+                    <line
+                      key={`acc-branch-${t.id}`}
+                      x1={800}
+                      y1={t.y}
+                      x2={t.x}
+                      y2={t.y}
+                      stroke="#066A70"
+                      strokeWidth={3}
+                      strokeDasharray="5 5"
+                    />
+                  ))}
+                </g>
+              )}
+
+              {/* 40 Memoised Round Tables (selected table raised last in paint order) */}
+              <g data-venue-element="tables-layer">
+                {orderedTables.map((table) => {
+                  const slotData = slotsByTable.get(table.id);
+                  const dragCompat = dragCompatibilityByTable.get(table.id);
+                  const dragStatus: DragTargetStatus = !draggingGuestId
+                    ? 'none'
+                    : dragCompat?.compatible
+                      ? 'compatible'
+                      : 'incompatible';
+
+                  return (
+                    <HallTableNode
+                      key={table.id}
+                      table={table}
+                      pulseKey={movedTableCue?.id === table.id ? movedTableCue.sequence : undefined}
+                      slots={slotData?.slots ?? []}
+                      occupiedCount={slotData?.occupiedCount ?? 0}
+                      thermal={evaluation.warmthMap.tables[table.id]}
+                      violations={violationsByTable.get(table.id) ?? []}
+                      selected={selectedTableId === table.id}
+                      highlighted={highlightedTableIds.has(table.id)}
+                      selectedGuestId={selectedGuestId}
+                      relatedGuestIds={relatedGuestIds}
+                      dragStatus={dragStatus}
+                      isDragOver={dragOverTableId === table.id}
+                      onSelect={onSelectTable}
+                      onHover={setHoveredTableId}
+                      onDragEnterTable={setDragOverTableId}
+                      onDragLeaveTable={(id) =>
+                        setDragOverTableId((prev) => (prev === id ? null : prev))
+                      }
+                      onDropOnTable={handleDropOnTable}
+                    />
                   );
                 })}
               </g>
-            )}
-          </svg>
 
-          {/* Table Hover Context Card */}
-          <div className="hall-floor__legend" aria-label="Map legend">
-            <span data-tone="ok">● OK</span><span data-tone="warn">● Needs attention</span>
-            <span data-tone="bad">● Rule broken</span>{overlays.draught && <span data-tone="info">┅ Draught zone</span>}
-          </div>
-          {hoveredTable && hoveredSlotData && (
-            <div className="hall-floor__hover-card" role="status" aria-live="polite">
-              <div className="hall-floor__hover-title">
-                <span>{hoveredTable.label ?? hoveredTable.id}</span>
-                <span className="tabular-nums">
-                  {hoveredSlotData.occupiedCount}/{hoveredTable.capacity} seated (
-                  {hoveredTable.capacity - hoveredSlotData.occupiedCount} open)
-                </span>
-              </div>
-              <div>
-                <strong>Thermal:</strong>{' '}
-                {hoveredThermal
-                  ? hoveredThermal.isInDraught
-                    ? `Draught zone (draught ${hoveredThermal.draughtScore}/100, warmth ${hoveredThermal.warmthScore}/100)`
-                    : hoveredThermal.isWarm
-                      ? `Warm zone (warmth ${hoveredThermal.warmthScore}/100, draught ${hoveredThermal.draughtScore}/100)`
-                      : `Sheltered (warmth ${hoveredThermal.warmthScore}/100, draught ${hoveredThermal.draughtScore}/100)`
-                  : 'Unavailable'}
-              </div>
-              <div>
-                <strong>Access:</strong>{' '}
-                {hoveredTable.accessible ? 'Wheelchair accessible (aisle)' : 'Standard table'}
-              </div>
-              <div>
-                <strong>Families:</strong>{' '}
-                {hoveredSlotData.familyNames.length > 0
-                  ? hoveredSlotData.familyNames.slice(0, 3).join(', ') +
-                    (hoveredSlotData.familyNames.length > 3
-                      ? ` +${hoveredSlotData.familyNames.length - 3} more`
-                      : '')
-                  : 'None yet'}
-              </div>
-              {hoveredViolations.length > 0 && (
-                <div style={{ color: 'var(--coral-700)', fontWeight: 700 }}>
-                  Violations: {hoveredViolations.map((v) => v.message).join(' ')}
-                </div>
+              {/* Feuds Overlay (rendered above tables for clear visibility) */}
+              {overlays.feuds && (
+                <g data-overlay="feuds" pointerEvents="none">
+                  {feudTethers.map((tether) => {
+                    const midX = (tether.x1 + tether.x2) / 2;
+                    const midY = (tether.y1 + tether.y2) / 2 - 35;
+                    return (
+                      <g key={tether.id} data-feud-violated={tether.violated ? 'true' : 'false'}>
+                        <path
+                          d={`M ${tether.x1} ${tether.y1} Q ${midX} ${midY} ${tether.x2} ${tether.y2}`}
+                          fill="none"
+                          stroke={tether.violated ? '#D3575B' : '#A8363B'}
+                          strokeWidth={2}
+                          strokeDasharray={tether.violated ? undefined : '8 6'}
+                          opacity={tether.violated ? 1 : 0.72}
+                        />
+                        {tether.violated && (
+                          <circle
+                            cx={tether.x1}
+                            cy={tether.y1 - 56}
+                            r={6}
+                            fill="#D3575B"
+                            stroke="#2B1A1C"
+                            strokeWidth={2}
+                          />
+                        )}
+                      </g>
+                    );
+                  })}
+                </g>
               )}
-            </div>
-          )}
-        </div>
+            </svg>
+
+            {/* Table Hover Context Card — shows seated guest names on hover */}
+            {hoveredTable && hoveredSlotData && (
+              <div className="hall-floor__hover-card" role="status" aria-live="polite">
+                <div className="hall-floor__hover-title">
+                  <span>{hoveredTable.label ?? hoveredTable.id}</span>
+                  <span className="tabular-nums">
+                    {hoveredSlotData.occupiedCount}/{hoveredTable.capacity} seated (
+                    {hoveredTable.capacity - hoveredSlotData.occupiedCount} open)
+                  </span>
+                </div>
+                <div>
+                  <strong>Guests:</strong>{' '}
+                  {hoveredSlotData.guestNames.length > 0
+                    ? hoveredSlotData.guestNames.join(', ')
+                    : 'No guests seated yet'}
+                </div>
+                <div>
+                  <strong>Thermal:</strong>{' '}
+                  {hoveredThermal
+                    ? hoveredThermal.isInDraught
+                      ? `Draught zone (draught ${hoveredThermal.draughtScore}/100, warmth ${hoveredThermal.warmthScore}/100)`
+                      : hoveredThermal.isWarm
+                        ? `Warm zone (warmth ${hoveredThermal.warmthScore}/100, draught ${hoveredThermal.draughtScore}/100)`
+                        : `Sheltered (warmth ${hoveredThermal.warmthScore}/100, draught ${hoveredThermal.draughtScore}/100)`
+                    : 'Unavailable'}
+                </div>
+                <div>
+                  <strong>Access:</strong>{' '}
+                  {hoveredTable.accessible ? 'Wheelchair accessible (aisle)' : 'Standard table'}
+                </div>
+                <div>
+                  <strong>Families:</strong>{' '}
+                  {hoveredSlotData.familyNames.length > 0
+                    ? hoveredSlotData.familyNames.slice(0, 3).join(', ') +
+                      (hoveredSlotData.familyNames.length > 3
+                        ? ` +${hoveredSlotData.familyNames.length - 3} more`
+                        : '')
+                    : 'None yet'}
+                </div>
+                {hoveredViolations.length > 0 && (
+                  <div style={{ color: 'var(--coral-700)', fontWeight: 700 }}>
+                    Violations: {hoveredViolations.map((v) => v.message).join(' ')}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Legend explaining every colour that can appear on the map */}
+          <div className="hall-floor__legend" aria-label="Map legend">
+            <span data-tone="neutral">○ OK / Empty</span>
+            <span data-tone="warn">○ Attention / Elder</span>
+            <span data-tone="bad">● Violation</span>
+            <span data-tone="info">○ Wheelchair</span>
+            <span data-tone="selected">● Selected</span>
+            {overlays.warmth && <span data-tone="warm">● Warm tint</span>}
+            {overlays.draught && <span data-tone="draught">┅ Draught tint</span>}
+          </div>
+        </>
       )}
     </section>
   );

@@ -113,6 +113,12 @@
   padding: var(--space-3);
 }
 
+.hall-page .hall-floor .hall-floor__viewport--zoomed {
+  display: block;
+  align-items: flex-start;
+  justify-content: flex-start;
+}
+
 .hall-floor__svg {
   width: 100%;
   height: auto;
@@ -122,8 +128,140 @@
   background-color: var(--cream);
   border: 1px solid var(--border-subtle);
   box-shadow: var(--sh-1);
-  transform-origin: center center;
-  transition: transform var(--d-small) var(--ease-out);
+  display: block;
+}
+
+.hall-page .hall-floor .hall-floor__viewport--zoomed .hall-floor__svg {
+  max-width: none;
+  height: auto;
+}
+
+/* ==========================================================================
+   Quiet-by-default table & seat presentation (zero CSS font-size overrides)
+   ========================================================================== */
+
+/* Selected table subtly raised above neighbours */
+.hall-page .hall-floor .hall-table-node[aria-pressed='true'] .hall-table__disc {
+  filter: drop-shadow(0 3px 8px rgba(43, 26, 28, 0.16));
+}
+
+/* Seat dots: neutral #efe9dd at full opacity (override HallPage dimming) */
+.hall-page .hall-floor .hall-table-node [data-occupied] > circle.hall-seat__dot {
+  opacity: 1;
+}
+
+/* Warmth / draught seat tints appear ONLY when that overlay is turned on */
+.hall-floor__svg[data-overlay-warmth='true']
+  .hall-table-node[data-warmth-state='warm']
+  .hall-seat__dot {
+  fill: #fbe0d8;
+}
+
+.hall-floor__svg[data-overlay-draught='true']
+  .hall-table-node[data-warmth-state='draught']
+  .hall-seat__dot {
+  fill: #d9f2f3;
+}
+
+/* Seat initials: strictly hidden unless zoom >= 160% (never shown on hover/select) */
+.hall-floor__svg .hall-seat__initials {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.hall-floor__svg[data-show-initials='true'] .hall-seat__initials {
+  opacity: 1;
+}
+
+/* Family polygon/vertex dots (2.2 units): hidden by default, shown only on hover or selected table */
+.hall-floor__svg .hall-seat__family-glyph {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 140ms ease;
+}
+
+.hall-floor__svg
+  .hall-table-node:is(:hover, :focus-visible, [aria-pressed='true'])
+  .hall-seat__family-glyph {
+  opacity: 1;
+}
+
+/* Micro markers hidden by default to keep seats whisper-quiet */
+.hall-floor__svg .hall-seat__micro-marker {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.hall-floor__svg
+  .hall-table-node:is(:hover, :focus-visible, [aria-pressed='true'])
+  .hall-seat__micro-marker {
+  opacity: 1;
+}
+
+/* Badges (r=7): accessible & draught only when their overlay is on; violation always on */
+.hall-floor__svg .hall-table__badge--accessible,
+.hall-floor__svg .hall-table__badge--draught {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.hall-floor__svg[data-overlay-accessibility='true']
+  .hall-table__badge--accessible {
+  opacity: 1;
+}
+
+.hall-floor__svg[data-overlay-draught='true']
+  .hall-table__badge--draught {
+  opacity: 1;
+}
+
+.hall-floor__svg .hall-table__badge--violation {
+  opacity: 1;
+}
+
+/* Static footer legend anchored cleanly below the scrollable viewport */
+.hall-page .hall-floor > .hall-floor__legend {
+  position: static;
+  inset: auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  min-height: 30px;
+  padding: 6px 16px;
+  border-top: 1px solid var(--app-line);
+  background: var(--app-panel);
+  font: 500 var(--app-t-caption) var(--font-ui);
+  color: var(--text-secondary);
+  pointer-events: auto;
+}
+
+.hall-floor__legend [data-tone='neutral'] {
+  color: var(--text-secondary);
+}
+
+.hall-floor__legend [data-tone='warn'] {
+  color: var(--st-warn);
+}
+
+.hall-floor__legend [data-tone='bad'] {
+  color: var(--st-bad);
+}
+
+.hall-floor__legend [data-tone='info'] {
+  color: var(--st-info);
+}
+
+.hall-floor__legend [data-tone='selected'] {
+  color: var(--coral-700);
+}
+
+.hall-floor__legend [data-tone='warm'] {
+  color: var(--coral-deep);
+}
+
+.hall-floor__legend [data-tone='draught'] {
+  color: var(--st-info);
 }
 
 .hall-floor__draught-flow {

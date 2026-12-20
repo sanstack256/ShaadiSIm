@@ -38,7 +38,8 @@ export interface HallTableNodeProps {
 
 const TABLE_RADIUS = 46;
 const SEAT_RING_RADIUS = 44;
-const SEAT_DOT_RADIUS = 9.5;
+const SEAT_DOT_RADIUS = 6;
+const BADGE_RADIUS = 7;
 
 function guestInitials(name: string): string {
   const parts = name.trim().split(/\s+/);
@@ -46,17 +47,6 @@ function guestInitials(name: string): string {
     return (parts[0] ?? 'G').slice(0, 2).toUpperCase();
   }
   return `${parts[0]?.[0] ?? ''}${parts[parts.length - 1]?.[0] ?? ''}`.toUpperCase();
-}
-
-function familyFill(tint: FamilyMeta['tint'] | undefined): string {
-  switch (tint) {
-    case 'blush':
-      return '#FBBEBF';
-    case 'ice':
-      return '#B5F5F4';
-    default:
-      return '#FFFDF8';
-  }
 }
 
 function renderFamilyShapeGlyph(
@@ -116,10 +106,17 @@ export const HallTableNode = memo(function HallTableNode({
   const hasViolation = violations.length > 0;
   const isWarm = thermal?.isWarm ?? false;
   const isInDraught = thermal?.isInDraught ?? false;
+  const isEmpty = occupiedCount === 0;
+  const needsAttention = !hasViolation && !isEmpty && occupiedCount < table.capacity;
 
-  const ringStroke = hasViolation ? 'var(--st-bad)'
-    : occupiedCount === 0 ? 'var(--app-line-strong)'
-      : occupiedCount < table.capacity ? 'var(--st-warn)' : 'var(--st-ok)';
+  const ringStroke = hasViolation
+    ? 'var(--st-bad)'
+    : needsAttention
+      ? 'var(--st-warn)'
+      : 'rgba(43, 26, 28, 0.22)';
+
+  const discStroke = selected ? 'var(--coral-700)' : ringStroke;
+  const discStrokeWidth = selected || hasViolation ? 4 : 3;
 
   const warmthLabel = isInDraught
     ? `Draught zone (${thermal?.draughtScore ?? 0}/100)`
@@ -172,117 +169,166 @@ export const HallTableNode = memo(function HallTableNode({
       {/* Selection / highlight / drag halo */}
       {(selected || highlighted || dragStatus !== 'none') && (
         <circle
+          className="hall-table__halo"
           cx={0}
           cy={0}
-          r={TABLE_RADIUS + (isDragOver ? 13 : 9)}
+          r={TABLE_RADIUS + (isDragOver ? 12 : 8)}
           fill={
-            dragStatus === 'compatible'
-              ? 'none'
-              : dragStatus === 'incompatible'
-                ? 'url(#violationHatch)'
-                : selected
-                  ? 'rgba(255, 102, 109, 0.16)'
-                  : 'rgba(6, 106, 112, 0.14)'
+            dragStatus === 'incompatible'
+              ? 'url(#violationHatch)'
+              : 'none'
           }
           stroke={
             dragStatus === 'incompatible'
-              ? '#D3575B'
+              ? 'var(--st-bad)'
               : dragStatus === 'compatible'
                 ? 'var(--st-info)'
-                : selected ? 'var(--coral-700)'
-                : '#066A70'
+                : selected
+                  ? 'rgba(168, 54, 59, 0.24)'
+                  : 'var(--st-info)'
           }
-          strokeWidth={isDragOver ? 3.5 : 2.5}
+          strokeWidth={isDragOver ? 3 : 1.5}
           strokeDasharray={dragStatus !== 'none' ? '6 4' : undefined}
-          vectorEffect="non-scaling-stroke"
         />
       )}
 
-      {pulseKey !== undefined && <circle key={pulseKey} className="hall-table-pulse" aria-hidden="true"
-        r={TABLE_RADIUS + 8} fill="none" stroke="var(--st-info)" strokeWidth={2} vectorEffect="non-scaling-stroke" />}
-      <circle className="hall-table-hover-ring" r={TABLE_RADIUS + 5} fill="none"
-        stroke="rgba(43, 26, 28, .2)" strokeWidth={2} vectorEffect="non-scaling-stroke" />
+      {pulseKey !== undefined && (
+        <circle
+          key={pulseKey}
+          className="hall-table-pulse"
+          aria-hidden="true"
+          r={TABLE_RADIUS + 8}
+          fill="none"
+          stroke="var(--st-info)"
+          strokeWidth={2}
+        />
+      )}
+
       <circle
-        r={TABLE_RADIUS}
-        fill={hasViolation ? 'url(#violationHatch)' : 'var(--app-panel)'}
-        stroke={selected ? 'var(--coral-700)' : ringStroke}
-        strokeWidth={selected ? 3 : 2}
-        strokeDasharray={occupiedCount === 0 ? '4 3' : undefined}
-        vectorEffect="non-scaling-stroke"
+        className="hall-table-hover-ring"
+        r={TABLE_RADIUS + 5}
+        fill="none"
+        stroke="rgba(43, 26, 28, 0.18)"
+        strokeWidth={1.5}
       />
 
-      {/* Table ID and occupancy */}
-      <text className="hall-table-label"
+      {/* Solid white table disc so aisle band never shows through */}
+      <circle
+        className="hall-table__disc"
+        r={TABLE_RADIUS}
+        fill="#FFFFFF"
+        stroke={discStroke}
+        strokeWidth={discStrokeWidth}
+        strokeDasharray={isEmpty && !selected ? '4 3' : undefined}
+      />
+
+      {/* Table ID and occupancy — pure SVG user units, strictly inside r=30 */}
+      <text
+        className="hall-table__label"
         x={0}
-        y={-5}
+        y={-4}
         textAnchor="middle"
         fill="#2B1A1C"
         fontFamily="Inter, sans-serif"
-        fontSize="13"
-        fontWeight="700"
+        fontSize={13}
+        fontWeight={700}
       >
         {table.id}
       </text>
-      <text className="hall-table-occupancy"
+      <text
+        className="hall-table__occupancy"
         x={0}
-        y="0.82em"
+        y={10}
         textAnchor="middle"
-        fill="#6B5558"
+        fill="var(--text-secondary)"
         fontFamily="Inter, sans-serif"
-        fontSize="10.5"
-        fontWeight="600"
+        fontSize={10}
+        fontWeight={500}
       >
         {occupiedCount}/{table.capacity}
       </text>
 
-      {/* Accessible badge (top-right rim) */}
+      {/* Accessible badge (top-right rim, r=7, visible only when Accessibility overlay is on) */}
       {table.accessible && (
-        <g transform="translate(26, -30)" aria-hidden="true">
-          <circle cx={0} cy={0} r={10} fill="#B5F5F4" stroke="#066A70" strokeWidth={1.6} />
+        <g
+          className="hall-table__badge hall-table__badge--accessible"
+          transform="translate(30, -32)"
+          aria-hidden="true"
+        >
+          <circle
+            cx={0}
+            cy={0}
+            r={BADGE_RADIUS}
+            fill="#E0F7F7"
+            stroke="var(--st-info)"
+            strokeWidth={1.4}
+          />
           <text
             x={0}
-            y={3.5}
+            y={2.6}
             textAnchor="middle"
-            fill="#066A70"
+            fill="var(--st-info)"
             fontFamily="Inter, sans-serif"
-            fontSize="10"
-            fontWeight="700"
+            fontSize={8}
+            fontWeight={700}
           >
             ♿
           </text>
         </g>
       )}
 
-      {/* Draught snowflake badge (top-left rim) */}
+      {/* Draught snowflake badge (top-left rim, r=7, visible only when Draught overlay is on) */}
       {isInDraught && (
-        <g transform="translate(-26, -30)" aria-hidden="true">
-          <circle cx={0} cy={0} r={10} fill="#B5F5F4" stroke="#066A70" strokeWidth={1.6} />
+        <g
+          className="hall-table__badge hall-table__badge--draught"
+          transform="translate(-30, -32)"
+          aria-hidden="true"
+        >
+          <circle
+            cx={0}
+            cy={0}
+            r={BADGE_RADIUS}
+            fill="#E0F7F7"
+            stroke="var(--st-info)"
+            strokeWidth={1.4}
+          />
           <text
             x={0}
-            y={3.5}
+            y={2.6}
             textAnchor="middle"
-            fill="#066A70"
+            fill="var(--st-info)"
             fontFamily="Inter, sans-serif"
-            fontSize="10.5"
-            fontWeight="700"
+            fontSize={8}
+            fontWeight={700}
           >
             ❄
           </text>
         </g>
       )}
 
-      {/* Violation alert badge (bottom rim) */}
+      {/* Violation alert badge (bottom rim, r=7, always visible when violated) */}
       {hasViolation && (
-        <g transform="translate(0, 32)" aria-hidden="true">
-          <circle cx={0} cy={0} r={10} fill="#D3575B" stroke="#2B1A1C" strokeWidth={1.5} />
+        <g
+          className="hall-table__badge hall-table__badge--violation"
+          transform="translate(0, 32)"
+          aria-hidden="true"
+        >
+          <circle
+            cx={0}
+            cy={0}
+            r={BADGE_RADIUS}
+            fill="var(--st-bad)"
+            stroke="#FFFFFF"
+            strokeWidth={1.2}
+          />
           <text
             x={0}
-            y={3.5}
+            y={2.8}
             textAnchor="middle"
-            fill="#2B1A1C"
+            fill="#FFFFFF"
             fontFamily="Inter, sans-serif"
-            fontSize="11"
-            fontWeight="800"
+            fontSize={9}
+            fontWeight={800}
           >
             !
           </text>
@@ -300,13 +346,14 @@ export const HallTableNode = memo(function HallTableNode({
           return (
             <g key={seatId} data-seat-id={seatId} data-occupied="false">
               <circle
+                className="hall-seat__empty"
                 cx={sx}
                 cy={sy}
-                r={SEAT_DOT_RADIUS - 1}
+                r={SEAT_DOT_RADIUS}
                 fill="#FBF7EF"
-                stroke="#6B5558"
-                strokeWidth={1.2}
-                strokeDasharray="3 2"
+                stroke="rgba(43, 26, 28, 0.22)"
+                strokeWidth={1}
+                strokeDasharray="2 2"
               />
             </g>
           );
@@ -320,14 +367,20 @@ export const HallTableNode = memo(function HallTableNode({
         const late = g.rsvp === 'late';
 
         const seatStroke = isSelectedGuest
-          ? '#2B1A1C'
-          : isRelated
-            ? '#066A70'
+          ? 'var(--coral-700)'
+          : wc
+            ? 'var(--st-info)'
             : elder
-              ? '#A8363B'
-              : wc
-                ? '#066A70'
-                : '#6B5558';
+              ? 'var(--st-warn)'
+              : 'none';
+
+        const seatStrokeWidth = isSelectedGuest
+          ? 2.5
+          : wc || elder
+            ? 1.5
+            : 0;
+
+        const clipId = `seat-clip-${seatId}`;
 
         return (
           <g
@@ -335,44 +388,52 @@ export const HallTableNode = memo(function HallTableNode({
             data-seat-id={seatId}
             data-guest-id={g.id}
             data-occupied="true"
+            data-related={isRelated ? 'true' : 'false'}
           >
+            <clipPath id={clipId}>
+              <circle cx={sx} cy={sy} r={SEAT_DOT_RADIUS - 0.4} />
+            </clipPath>
             <circle
+              className="hall-seat__dot"
               cx={sx}
               cy={sy}
-              r={isSelectedGuest ? SEAT_DOT_RADIUS + 2 : SEAT_DOT_RADIUS}
-              fill={late ? '#FF666D' : familyFill(slot.family?.tint)}
+              r={SEAT_DOT_RADIUS}
+              fill="#efe9dd"
               stroke={seatStroke}
-              strokeWidth={isSelectedGuest ? 2.6 : elder || wc ? 2 : 1.2}
+              strokeWidth={seatStrokeWidth}
             />
-            <text className="hall-seat-initials"
+            <text
+              className="hall-seat__initials"
               x={sx}
-              y={sy + 3}
+              y={sy + 2}
               textAnchor="middle"
               fill="#2B1A1C"
               fontFamily="Inter, sans-serif"
-              fontSize="7.5"
-              fontWeight="700"
+              fontSize={6}
+              fontWeight={600}
+              clipPath={`url(#${clipId})`}
               pointerEvents="none"
             >
               {guestInitials(g.name)}
             </text>
-            {/* Non-colour family shape glyph tucked on outer edge */}
-            <g aria-hidden="true">
+            {/* Family polygon/vertex glyph hidden by default; shown only on hover or selected table */}
+            <g className="hall-seat__family-glyph" aria-hidden="true">
               {renderFamilyShapeGlyph(
                 slot.family?.shape,
-                sx + Math.cos(angle) * 9.5,
-                sy + Math.sin(angle) * 9.5,
+                sx + Math.cos(angle) * 8.5,
+                sy + Math.sin(angle) * 8.5,
               )}
             </g>
-            {/* Late RSVP or Wheelchair micro marker */}
+            {/* Late RSVP or Wheelchair micro marker hidden by default to keep map quiet */}
             {(wc || late) && (
               <circle
-                cx={sx + 7}
-                cy={sy - 7}
-                r={3.5}
-                fill={wc ? '#066A70' : '#A8363B'}
-                stroke="#FFFDF8"
-                strokeWidth={1}
+                className="hall-seat__micro-marker"
+                cx={sx + 5}
+                cy={sy - 5}
+                r={2.4}
+                fill={wc ? 'var(--st-info)' : 'var(--coral-700)'}
+                stroke="#FFFFFF"
+                strokeWidth={0.8}
               />
             )}
           </g>

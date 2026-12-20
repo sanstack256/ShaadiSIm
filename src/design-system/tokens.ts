@@ -47,6 +47,8 @@ export const motionDurationSec = {
 } as const;
 
 export const motionEase = {
+  expo: [0.16, 1, 0.3, 1] as const,
+  quart: [0.76, 0, 0.24, 1] as const,
   out: [0.22, 1, 0.36, 1] as const,
   in: [0.64, 0, 0.78, 0] as const,
   inOut: [0.65, 0, 0.35, 1] as const,

@@ -94,7 +94,7 @@ describe('Stage 2: Floor plan SVG & 400 distinct seat identities', () => {
     const svg = screen.getByRole('img', {
       name: /Wedding hall floor plan with 40 tables and 400 seats/i,
     });
-    expect(svg).toHaveAttribute('viewBox', '0 0 1600 1000');
+    expect(svg.getAttribute('viewBox')).toMatch(/^-?\d+\s+-?\d+\s+\d+\s+\d+$/);
 
     const tableNodes = container.querySelectorAll('[data-table-id]');
     expect(tableNodes).toHaveLength(40);

@@ -36,10 +36,10 @@ export interface HallTableNodeProps {
   readonly onDropOnTable: (tableId: string, event: DragEvent<SVGGElement>) => void;
 }
 
-const TABLE_RADIUS = 46;
-const SEAT_RING_RADIUS = 44;
-const SEAT_DOT_RADIUS = 6;
-const BADGE_RADIUS = 7;
+const TABLE_RADIUS = 52;
+const SEAT_RING_RADIUS = 50;
+const SEAT_DOT_RADIUS = 6.5;
+const BADGE_RADIUS = 8;
 
 function guestInitials(name: string): string {
   const parts = name.trim().split(/\s+/);
@@ -222,7 +222,7 @@ export const HallTableNode = memo(function HallTableNode({
         strokeDasharray={isEmpty && !selected ? '4 3' : undefined}
       />
 
-      {/* Table ID and occupancy — pure SVG user units, strictly inside r=30 */}
+      {/* Table ID and occupancy — pure SVG user units, crisp & readable inside white disc */}
       <text
         className="hall-table__label"
         x={0}
@@ -230,7 +230,7 @@ export const HallTableNode = memo(function HallTableNode({
         textAnchor="middle"
         fill="#2B1A1C"
         fontFamily="Inter, sans-serif"
-        fontSize={13}
+        fontSize={22}
         fontWeight={700}
       >
         {table.id}
@@ -238,21 +238,21 @@ export const HallTableNode = memo(function HallTableNode({
       <text
         className="hall-table__occupancy"
         x={0}
-        y={10}
+        y={16}
         textAnchor="middle"
         fill="var(--text-secondary)"
         fontFamily="Inter, sans-serif"
-        fontSize={10}
-        fontWeight={500}
+        fontSize={15}
+        fontWeight={600}
       >
         {occupiedCount}/{table.capacity}
       </text>
 
-      {/* Accessible badge (top-right rim, r=7, visible only when Accessibility overlay is on) */}
+      {/* Accessible badge (top-right rim, visible only when Accessibility overlay is on) */}
       {table.accessible && (
         <g
           className="hall-table__badge hall-table__badge--accessible"
-          transform="translate(30, -32)"
+          transform="translate(34, -36)"
           aria-hidden="true"
         >
           <circle
@@ -261,15 +261,15 @@ export const HallTableNode = memo(function HallTableNode({
             r={BADGE_RADIUS}
             fill="#E0F7F7"
             stroke="var(--st-info)"
-            strokeWidth={1.4}
+            strokeWidth={1.6}
           />
           <text
             x={0}
-            y={2.6}
+            y={3}
             textAnchor="middle"
             fill="var(--st-info)"
             fontFamily="Inter, sans-serif"
-            fontSize={8}
+            fontSize={9}
             fontWeight={700}
           >
             ♿
@@ -277,11 +277,11 @@ export const HallTableNode = memo(function HallTableNode({
         </g>
       )}
 
-      {/* Draught snowflake badge (top-left rim, r=7, visible only when Draught overlay is on) */}
+      {/* Draught snowflake badge (top-left rim, visible only when Draught overlay is on) */}
       {isInDraught && (
         <g
           className="hall-table__badge hall-table__badge--draught"
-          transform="translate(-30, -32)"
+          transform="translate(-34, -36)"
           aria-hidden="true"
         >
           <circle
@@ -290,15 +290,15 @@ export const HallTableNode = memo(function HallTableNode({
             r={BADGE_RADIUS}
             fill="#E0F7F7"
             stroke="var(--st-info)"
-            strokeWidth={1.4}
+            strokeWidth={1.6}
           />
           <text
             x={0}
-            y={2.6}
+            y={3}
             textAnchor="middle"
             fill="var(--st-info)"
             fontFamily="Inter, sans-serif"
-            fontSize={8}
+            fontSize={9}
             fontWeight={700}
           >
             ❄
@@ -306,11 +306,11 @@ export const HallTableNode = memo(function HallTableNode({
         </g>
       )}
 
-      {/* Violation alert badge (bottom rim, r=7, always visible when violated) */}
+      {/* Violation alert badge (bottom rim, always visible when violated) */}
       {hasViolation && (
         <g
           className="hall-table__badge hall-table__badge--violation"
-          transform="translate(0, 32)"
+          transform="translate(0, 36)"
           aria-hidden="true"
         >
           <circle
@@ -319,15 +319,15 @@ export const HallTableNode = memo(function HallTableNode({
             r={BADGE_RADIUS}
             fill="var(--st-bad)"
             stroke="#FFFFFF"
-            strokeWidth={1.2}
+            strokeWidth={1.4}
           />
           <text
             x={0}
-            y={2.8}
+            y={3.2}
             textAnchor="middle"
             fill="#FFFFFF"
             fontFamily="Inter, sans-serif"
-            fontSize={9}
+            fontSize={10}
             fontWeight={800}
           >
             !
@@ -405,11 +405,11 @@ export const HallTableNode = memo(function HallTableNode({
             <text
               className="hall-seat__initials"
               x={sx}
-              y={sy + 2}
+              y={sy + 2.3}
               textAnchor="middle"
               fill="#2B1A1C"
               fontFamily="Inter, sans-serif"
-              fontSize={6}
+              fontSize={6.5}
               fontWeight={600}
               clipPath={`url(#${clipId})`}
               pointerEvents="none"

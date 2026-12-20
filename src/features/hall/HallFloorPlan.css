@@ -110,7 +110,25 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: var(--space-3);
+  padding: var(--space-2);
+}
+
+/* Fill the full available width of the centre column so tables stay large even when AWS banners appear */
+.hall-page .hall-floor {
+  min-height: 520px;
+}
+
+.hall-page .hall-floor .hall-floor__viewport {
+  display: block;
+  padding: 4px 10px;
+}
+
+.hall-page .hall-floor .hall-floor__viewport .hall-floor__svg {
+  width: 100%;
+  height: auto;
+  min-width: 0;
+  max-height: none;
+  margin-inline: auto;
 }
 
 .hall-page .hall-floor .hall-floor__viewport--zoomed {
@@ -123,7 +141,6 @@
   width: 100%;
   height: auto;
   min-width: 680px;
-  max-height: 600px;
   border-radius: var(--r-card);
   background-color: var(--cream);
   border: 1px solid var(--border-subtle);

@@ -72,8 +72,10 @@ export interface HallFloorPlanProps {
   readonly onSeatSelectedGuestAtTable: (tableId: string) => void;
 }
 
-const VIEWBOX_PADDING = 40;
-const TABLE_OUTER_EXTENT = 54;
+const VIEWBOX_PADDING = 24;
+const TABLE_OUTER_EXTENT = 60;
+const VISUAL_OPEN_SIDE_X = 1478;
+const VISUAL_DOOR_X = 136;
 
 export function HallFloorPlan({
   historyControls,
@@ -104,12 +106,12 @@ export function HallFloorPlan({
 
   const canvasRef = useRef<SVGSVGElement>(null);
 
-  // Fit viewBox tightly to content bounding box + 40 units padding on every side
+  // Fit viewBox tightly around tables + Mandap + Door + Open Side so everything fits large at 100%
   const viewBoxMetrics = useMemo(() => {
-    let minX = 20; // entrance-door rect left edge
-    let maxX = VENUE_OPEN_SIDE_X + 4; // OPEN WINTER SIDE marker right edge
-    let minY = 40; // mandap top edge
-    let maxY = 980; // central aisle label bottom edge
+    let minX = VISUAL_DOOR_X;
+    let maxX = VISUAL_OPEN_SIDE_X + 6;
+    let minY = 72; // mandap top edge
+    let maxY = 932; // door & aisle label bottom edge
 
     for (const t of tables) {
       minX = Math.min(minX, t.x - TABLE_OUTER_EXTENT);
@@ -549,17 +551,17 @@ export function HallFloorPlan({
               <g data-venue-element="mandap">
                 <rect
                   x={560}
-                  y={40}
+                  y={72}
                   width={480}
-                  height={120}
-                  rx={24}
+                  height={98}
+                  rx={20}
                   fill="var(--app-panel-2)"
                   stroke="var(--app-line-strong)"
                   strokeWidth={1.5}
                 />
                 <text
                   x={800}
-                  y={96}
+                  y={116}
                   textAnchor="middle"
                   fill="#2B1A1C"
                   fontFamily="Inter, sans-serif"
@@ -570,7 +572,7 @@ export function HallFloorPlan({
                 </text>
                 <text
                   x={800}
-                  y={128}
+                  y={146}
                   textAnchor="middle"
                   fill="#6B5558"
                   fontFamily="Inter, sans-serif"
@@ -587,7 +589,7 @@ export function HallFloorPlan({
                   x={VENUE_AISLE_BOUNDS.xStart}
                   y={VENUE_AISLE_BOUNDS.yStart}
                   width={VENUE_AISLE_BOUNDS.xEnd - VENUE_AISLE_BOUNDS.xStart}
-                  height={VENUE_AISLE_BOUNDS.yEnd - VENUE_AISLE_BOUNDS.yStart}
+                  height={900 - VENUE_AISLE_BOUNDS.yStart}
                   rx={18}
                   fill={wheelchairViolations.length > 0 ? '#D3575B' : '#066A70'}
                   fillOpacity={0.06}
@@ -595,11 +597,11 @@ export function HallFloorPlan({
                 />
                 <text
                   x={800}
-                  y={975}
+                  y={922}
                   textAnchor="middle"
                   fill={wheelchairViolations.length > 0 ? '#A8363B' : '#066A70'}
                   fontFamily="Inter, sans-serif"
-                  fontSize={14}
+                  fontSize={16}
                   fontWeight={700}
                 >
                   {wheelchairViolations.length > 0
@@ -707,25 +709,25 @@ export function HallFloorPlan({
                 </g>
               )}
 
-              {/* Entrance Door & Open Side structural markers (always visible) */}
+              {/* Entrance Door & Open Side structural markers (tucked close to table grid for max scale) */}
               <g data-venue-element="entrance-door">
                 <rect
-                  x={20}
-                  y={895}
-                  width={150}
-                  height={42}
+                  x={VISUAL_DOOR_X}
+                  y={890}
+                  width={176}
+                  height={40}
                   rx={10}
                   fill="var(--app-panel-2)"
                   stroke="var(--app-line-strong)"
                   strokeWidth={2}
                 />
                 <text
-                  x={95}
-                  y={921}
+                  x={VISUAL_DOOR_X + 88}
+                  y={915}
                   textAnchor="middle"
                   fill="var(--text-secondary)"
                   fontFamily="Inter, sans-serif"
-                  fontSize={13}
+                  fontSize={15}
                   fontWeight={700}
                 >
                   ❄ DOOR (60,930)
@@ -734,23 +736,23 @@ export function HallFloorPlan({
 
               <g data-venue-element="open-side">
                 <line
-                  x1={VENUE_OPEN_SIDE_X}
-                  y1={185}
-                  x2={VENUE_OPEN_SIDE_X}
-                  y2={930}
+                  x1={VISUAL_OPEN_SIDE_X}
+                  y1={195}
+                  x2={VISUAL_OPEN_SIDE_X}
+                  y2={915}
                   stroke="var(--app-line-strong)"
-                  strokeWidth={6}
+                  strokeWidth={5}
                   strokeDasharray="14 8"
                 />
                 <text
-                  x={1542}
-                  y={558}
+                  x={VISUAL_OPEN_SIDE_X - 18}
+                  y={555}
                   textAnchor="middle"
                   fill="var(--text-secondary)"
                   fontFamily="Inter, sans-serif"
-                  fontSize={14}
+                  fontSize={15}
                   fontWeight={700}
-                  transform="rotate(-90 1542 558)"
+                  transform={`rotate(-90 ${VISUAL_OPEN_SIDE_X - 18} 555)`}
                 >
                   OPEN WINTER SIDE (x=1560)
                 </text>

@@ -2,12 +2,122 @@
   display: flex;
   flex-direction: column;
   flex: 1;
+  position: relative;
+}
+
+.landing-skip-link:focus {
+  position: fixed;
+  top: 12px;
+  left: 12px;
+  z-index: 1000;
+  width: auto;
+  height: auto;
+  clip: auto;
+  overflow: visible;
+  padding: 10px 16px;
+  border-radius: var(--r-button);
+  background-color: var(--ink);
+  color: var(--paper);
+  font-weight: 600;
+}
+
+.landing-nav-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+/* Fixed scroll progress rail on wide desktop */
+.landing-rail {
+  position: fixed;
+  left: 16px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.landing-rail__track {
+  width: 3px;
+  height: 180px;
+  border-radius: var(--r-pill);
+  background-color: var(--ice);
+  overflow: hidden;
+  position: relative;
+}
+
+.landing-rail__fill {
+  position: absolute;
+  inset: 0;
+  background-color: var(--coral);
+}
+
+.landing-rail__dots {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.landing-rail__dot {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  text-decoration: none;
+  color: var(--text-secondary);
+  font-size: var(--t-micro);
+  font-weight: 600;
+  min-height: 24px;
+}
+
+.landing-rail__dot-pip {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background-color: var(--ice);
+  border: 2px solid var(--frost-700);
+  transition: transform var(--d-micro) var(--ease-out),
+    background-color var(--d-micro) var(--ease-out);
+}
+
+.landing-rail__dot:hover .landing-rail__dot-pip,
+.landing-rail__dot:focus-visible .landing-rail__dot-pip {
+  transform: scale(1.25);
+  background-color: var(--coral);
+  border-color: var(--coral-700);
+}
+
+.landing-rail__dot-label {
+  opacity: 0;
+  transform: translateX(-4px);
+  transition: opacity var(--d-micro) var(--ease-out),
+    transform var(--d-micro) var(--ease-out);
+  background-color: var(--bg-surface);
+  padding: 2px 8px;
+  border-radius: var(--r-chip);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--sh-1);
+  pointer-events: none;
+}
+
+.landing-rail__dot:hover .landing-rail__dot-label,
+.landing-rail__dot:focus-visible .landing-rail__dot-label {
+  opacity: 1;
+  transform: translateX(0);
+}
+
+@media (max-width: 1320px) {
+  .landing-rail {
+    display: none;
+  }
 }
 
 .landing-hero {
   position: relative;
   overflow: hidden;
-  padding-block: var(--space-16) var(--space-16);
+  padding-block: var(--space-14) var(--space-16);
 }
 
 .landing-hero__wind {
@@ -15,7 +125,7 @@
   inset: 0;
   pointer-events: none;
   z-index: 0;
-  opacity: 0.7;
+  opacity: 0.72;
 }
 
 .landing-hero__grid {
@@ -118,6 +228,153 @@
   max-width: 62ch;
 }
 
+/* 5-Beat Story Sequence */
+.story-beats-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+
+.story-beat {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+  gap: var(--space-6);
+  align-items: center;
+  padding: var(--space-6);
+  border-radius: var(--r-panel);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--sh-2);
+  scroll-margin-top: 84px;
+}
+
+.story-beat__copy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.story-beat__title {
+  margin: 0;
+  font-size: var(--t-h2);
+  line-height: var(--lh-h2);
+}
+
+.story-beat__desc {
+  margin: 0;
+  color: var(--text-secondary);
+  max-width: 52ch;
+}
+
+.story-beat__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.story-beat__scene {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  min-height: 248px;
+}
+
+.story-scene__stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+}
+
+.story-scene__duet {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  width: 100%;
+  flex-wrap: wrap;
+}
+
+.story-scene__tether {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 14px;
+  border-radius: var(--r-pill);
+  font-size: var(--t-micro);
+  font-weight: 700;
+  border: 2px dashed var(--border-strong);
+}
+
+.story-scene__tether--clash {
+  border-style: solid;
+  border-color: var(--coral-deep);
+  background-color: rgba(211, 87, 91, 0.16);
+  color: var(--coral-700);
+}
+
+.story-scene__tether--calm {
+  border-color: var(--frost-700);
+  background-color: var(--ice);
+  color: var(--ink);
+}
+
+.story-scene__readout {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+}
+
+/* Under the hood AWS strip */
+.aws-strip {
+  margin-top: var(--space-8);
+  padding: var(--space-6);
+  border-radius: var(--r-panel);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--sh-1);
+}
+
+.aws-strip__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+
+.aws-strip__grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.aws-strip__item {
+  padding: var(--space-3);
+  border-radius: var(--r-card);
+  background-color: var(--bg-page);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.aws-strip__item strong {
+  font-size: var(--t-small);
+  color: var(--ink);
+}
+
+.aws-strip__item span {
+  font-size: var(--t-micro);
+  color: var(--text-secondary);
+}
+
 .cast-grid {
   display: grid;
   grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
@@ -194,10 +451,25 @@
   gap: var(--space-6);
 }
 
+.landing-cta-band__copy {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+}
+
+.landing-cta-band__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
 @media (max-width: 960px) {
   .landing-hero__grid,
+  .story-beat,
   .cast-grid,
-  .experience-grid {
+  .experience-grid,
+  .aws-strip__grid {
     grid-template-columns: 1fr;
   }
 
@@ -210,5 +482,9 @@
 @media (max-width: 480px) {
   .cast-selector {
     grid-template-columns: 1fr;
+  }
+
+  .story-beat {
+    padding: var(--space-4);
   }
 }

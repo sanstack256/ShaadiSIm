@@ -18,6 +18,7 @@ export interface CharacterFigureProps {
   readonly expression: CharacterExpression;
   readonly size?: CharacterSize;
   readonly alt?: string;
+  readonly dialogue?: string;
   readonly showExpressionBadge?: boolean;
   readonly className?: string;
   readonly assetOverride?: ResolvedCharacterAsset;
@@ -45,6 +46,7 @@ export function CharacterFigure({
   expression,
   size = 'md',
   alt,
+  dialogue,
   showExpressionBadge = false,
   className,
   assetOverride,
@@ -148,6 +150,12 @@ export function CharacterFigure({
           <ExpressionIcon expression={expression} />
           <span>{EXPRESSION_LABELS[expression]}</span>
         </span>
+      )}
+
+      {dialogue && (
+        <p className="character-figure__dialogue font-note" role="note">
+          &ldquo;{dialogue}&rdquo;
+        </p>
       )}
     </div>
   );

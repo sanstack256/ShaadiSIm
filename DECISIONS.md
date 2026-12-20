@@ -64,3 +64,12 @@
     - Previewing a repair alternative overlays `previewRepairOption.plan` onto `displayPlan`/`displayGuests` with a clear `Preview Only · Unsaved` banner and highlighted changed tables while leaving `history.present` and persisted DynamoDB `PLAN#v{N}` completely untouched until the planner explicitly clicks `Confirm & Commit`.
 20. **Strict strategy separation & transparent `strategyAudit`:**
     - Capped Strategy B (`minimal_swap`) optional improving swaps at 1 so multi-guest family consolidation cleanly remains Strategy C (`local_reshuffle`), and exposed `strategyAudit[]` (`produced | deduplicated_equivalent | infeasible`) across solver, Lambda, API, and UI so equivalent strategies are transparently explained instead of fabricated.
+
+## Stage 6: Chaos Simulator, Forward Plan Restore & Production Polish (2026-12-20)
+
+21. **Immutable Forward Plan Restore (`POST /weddings/{weddingId}/plans/{version}/restore`) on existing `ApiPlansFunction`:**
+    - Restoring a historical version (e.g. `v1` while active is `v2`) never mutates or deletes `v1` or `v2`; instead it validates hard constraints independently via `evaluatePlan`, enforces OCC (`expectedBaseVersion`, `expectedWeddingRevision`) and `Idempotency-Key`, and atomically writes a brand-new `PLAN#v{N+1}` with `restoredFromVersion` metadata.
+22. **Deterministic Chaos Simulator (`shared/solver/simulate.ts`) reusing canonical `shared/solver/` with strict isolation:**
+    - All 8 built-in scenarios execute against deep-cloned snapshots of the real domain model (`Guest`, `SeatingTable`, `HallZone`, `SeatingPlan`) and route disrupted/violated guests directly through canonical `evaluatePlan`, `checkFeasibility`, and `repairLateRsvp` — zero solver duplication and zero mutation of saved Hall or DynamoDB state.
+23. **Preserving accessible character fallbacks for unsupplied artwork (`prakash-uncle`, `chintu`):**
+    - Verified all files in `assets/` and `src/assets/characters/`; 6/8 characters (18 transparent PNGs) are wired and rendered, while `prakash-uncle` and `chintu` honestly use the accessible fallback system rather than fabricated or misassigned illustrations.

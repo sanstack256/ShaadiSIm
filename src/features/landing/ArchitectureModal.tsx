@@ -10,38 +10,38 @@ export interface ArchitectureModalProps {
 const AWS_RESPONSIBILITIES = [
   {
     service: 'AWS Amplify Hosting',
-    stage: 'Stage 1 (Current)',
-    role: 'Frontend hosting, HTTPS, SPA rewrites, and GitHub continuous deployment.',
+    stage: 'Live · Frontend CI/CD',
+    role: 'HTTPS global hosting, SPA 200 rewrites, and continuous deployment from GitHub main.',
     icon: <Globe size={18} aria-hidden="true" />,
     active: true,
   },
   {
-    service: 'Amazon API Gateway',
-    stage: 'Upcoming (Stage 4)',
-    role: 'Backend HTTP entry point supplied via VITE_API_BASE_URL.',
+    service: 'Amazon API Gateway (HTTP API v2)',
+    stage: 'Live · ap-south-1',
+    role: 'Authenticated 11-route HTTP entry point with CORS, throttling, and Lambda REQUEST Authorizer.',
     icon: <Server size={18} aria-hidden="true" />,
-    active: false,
+    active: true,
   },
   {
-    service: 'AWS Lambda',
-    stage: 'Upcoming (Stage 4)',
-    role: 'Authoritative deterministic seating solver and late-RSVP repair compute.',
+    service: 'AWS Lambda (11 arm64 functions)',
+    stage: 'Live · nodejs22.x',
+    role: 'Authoritative deterministic solver, evaluator, 3-strategy Late RSVP repair, session auth, and plan persistence.',
     icon: <Cpu size={18} aria-hidden="true" />,
-    active: false,
+    active: true,
   },
   {
-    service: 'AWS Step Functions',
-    stage: 'Upcoming (Stage 5)',
-    role: 'Solve, validate, and minimal-move re-solve workflow orchestration.',
+    service: 'AWS Step Functions (Standard)',
+    stage: 'Live · 2 Workflows',
+    role: 'Parallel 3-seed Auto-seat Map workflow and preview-then-commit Late RSVP orchestration.',
     icon: <GitBranch size={18} aria-hidden="true" />,
-    active: false,
+    active: true,
   },
   {
-    service: 'Amazon DynamoDB',
-    stage: 'Upcoming (Stage 4)',
-    role: 'On-demand persistence for guests, constraints, and plan versions.',
+    service: 'Amazon DynamoDB (PAY_PER_REQUEST)',
+    stage: 'Live · Single-Table + OCC',
+    role: 'Persistent wedding layouts, guests, idempotency records, and immutable forward plan versions (v1, v2, v3…).',
     icon: <Database size={18} aria-hidden="true" />,
-    active: false,
+    active: true,
   },
 ] as const;
 
@@ -51,7 +51,7 @@ export function ArchitectureModal({ open, onClose }: ArchitectureModalProps) {
       open={open}
       onClose={onClose}
       title="ShaadiSim AWS Architecture"
-      description="Separated frontend and backend responsibilities across the six-stage build."
+      description="Production AWS architecture separating frontend hosting, authenticated APIs, Step Functions orchestration, and DynamoDB persistence in ap-south-1."
       footer={
         <Button variant="primary" onClick={onClose}>
           Got it
@@ -77,13 +77,13 @@ export function ArchitectureModal({ open, onClose }: ArchitectureModalProps) {
             </strong>
             <StatusChip
               variant={appEnv.isApiConfigured ? 'valid' : 'info'}
-              label={appEnv.isApiConfigured ? 'Configured' : 'Awaiting Stage 4 API Gateway'}
+              label={appEnv.isApiConfigured ? 'Connected' : 'Local Solver Only (Set VITE_API_BASE_URL)'}
             />
           </div>
           <p style={{ fontSize: 'var(--t-small)', color: 'var(--text-secondary)' }}>
             {appEnv.apiBaseUrl
-              ? `Connected endpoint: ${appEnv.apiBaseUrl}`
-              : 'No backend URL is configured in Stage 1. The API client boundary is ready and does not use hardcoded or fake responses.'}
+              ? `Connected live endpoint: ${appEnv.apiBaseUrl}`
+              : 'VITE_API_BASE_URL is unset in this local environment. Local previews and the Chaos Simulator run offline; configure VITE_API_BASE_URL to invoke AWS Step Functions.'}
           </p>
         </div>
 

@@ -47,3 +47,14 @@ export {
   solveSeating,
 } from './solve';
 export { repairLateRsvp } from './repair';
+export {
+  BUILTIN_SIMULATOR_SCENARIOS,
+  runChaosSimulation,
+  type SimulationRepairCandidate,
+  type SimulationResult,
+  type SimulatorCharacterKey,
+  type SimulatorScenarioCategory,
+  type SimulatorScenarioDefinition,
+  type SimulatorScenarioInput,
+  type SimulatorScenarioMutation,
+} from './simulate';

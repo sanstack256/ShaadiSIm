@@ -263,8 +263,8 @@ describe('Stage 6 Component: Interactive Chaos Simulator UI (/hall/sim)', () => 
   });
 });
 
-describe('Stage 6 Component: Kinetic Experimental Landing Page (/)', () => {
-  it('renders the character-free 8-act kinetic homepage and truthful AWS architecture strip', () => {
+describe('Stage 6 Component: Interactive Landing Page (/)', () => {
+  it('renders the five interactive story beats and truthful AWS architecture strip', () => {
     window.scrollTo = vi.fn();
     render(
       <MemoryRouter initialEntries={['/']}>
@@ -277,19 +277,24 @@ describe('Stage 6 Component: Kinetic Experimental Landing Page (/)', () => {
     expect(
       screen.getByRole('heading', {
         level: 1,
-        name: /400 GUESTS\. 40 TABLES\. ONE BIG PROBLEM\./i,
+        name: '400 guests. One draught. Two uncles who will not share a table.',
       }),
     ).toBeInTheDocument();
 
-    // Character-free visual rule enforced on homepage
-    expect(document.querySelectorAll('[data-character-id]')).toHaveLength(0);
+    const scenarios = [
+      ['dadi', 'Move Dadi Near Heater', /Rule learned/i],
+      ['uncles', 'Separate Across the Hall', /Rule learned/i],
+      ['farah', 'Clear Farah’s Aisle Route', /Rule learned/i],
+      ['sharmas', 'Let The Late Sharmas In', /Rule learned/i],
+      ['chintu', 'Preview Chaos Recovery', /Rule learned/i],
+    ] as const;
 
-    // Verify all 5 seating laws appear
-    expect(screen.getByText(/Elders stay warm\./i)).toBeInTheDocument();
-    expect(screen.getByText(/Wheelchair aisles stay clear\./i)).toBeInTheDocument();
-    expect(screen.getByText(/Feuding guests stay apart\./i)).toBeInTheDocument();
-    expect(screen.getByText(/Families stay together where possible\./i)).toBeInTheDocument();
-    expect(screen.getByText(/Late RSVPs require minimal disruption\./i)).toBeInTheDocument();
+    for (const [beat, action, result] of scenarios) {
+      const article = document.getElementById(`beat-${beat}`);
+      if (!article) throw new Error(`Missing story beat ${beat}`);
+      fireEvent.click(within(article).getByRole('button', { name: action }));
+      expect(within(article).getByText(result)).toBeInTheDocument();
+    }
 
     // Verify AWS Architecture strip is present and truthful
     const awsStrip = screen.getByLabelText(/AWS services powering ShaadiSim/i);

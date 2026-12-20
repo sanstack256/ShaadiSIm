@@ -21,6 +21,8 @@ export interface CharacterFigureProps {
   readonly dialogue?: string;
   readonly showExpressionBadge?: boolean;
   readonly className?: string;
+  readonly landingMotion?: boolean;
+  readonly reduceMotion?: boolean;
   readonly assetOverride?: ResolvedCharacterAsset;
 }
 
@@ -50,6 +52,8 @@ export function CharacterFigure({
   showExpressionBadge = false,
   className,
   assetOverride,
+  landingMotion = false,
+  reduceMotion = false,
 }: CharacterFigureProps) {
   const metadata = getCharacterMetadata(characterId);
   const resolvedAsset =
@@ -68,6 +72,7 @@ export function CharacterFigure({
     <div
       className={cn(
         'character-figure',
+        landingMotion && 'character-figure--landing-motion',
         `character-figure--${size}`,
         className,
       )}
@@ -76,15 +81,16 @@ export function CharacterFigure({
       data-asset-status={showImage ? 'loaded' : 'fallback'}
     >
       <div className="character-figure__frame">
-        <AnimatePresence mode="wait" initial={false}>
+        <AnimatePresence mode={landingMotion ? "sync" : "wait"} initial={false}>
           <motion.div
             key={`${characterId}-${expression}`}
             className="character-figure__stage"
-            initial={{ opacity: 0, scale: 0.96 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.98 }}
+            initial={reduceMotion ? false : { opacity: 0, scale: landingMotion ? 1 : 0.96 }}
+            animate={{ opacity: 1, scale: landingMotion && !reduceMotion ? [1, 0.94, 1.04, 1] : 1 }}
+            exit={landingMotion ? { opacity: 0, transition: { duration: reduceMotion ? 0 : 0.26 } } : { opacity: 0, scale: 0.98 }}
             transition={{
-              duration: motionDurationSec.micro,
+              duration: reduceMotion ? 0 : motionDurationSec.micro,
+              ...(landingMotion ? { opacity: { duration: reduceMotion ? 0 : 0.26 }, scale: { duration: reduceMotion ? 0 : 0.52, ease: [0.34, 1.56, 0.64, 1] as const } } : {}),
               ease: motionEase.out,
             }}
           >
@@ -94,6 +100,10 @@ export function CharacterFigure({
                 alt={description}
                 className="character-figure__img"
                 loading={size === 'hero' ? 'eager' : 'lazy'}
+                fetchPriority={size === 'hero' && landingMotion ? 'high' : undefined}
+                decoding={landingMotion ? 'async' : undefined}
+                width={size === 'hero' && landingMotion ? 960 : undefined}
+                height={size === 'hero' && landingMotion ? 1440 : undefined}
                 onError={() => setImageFailed(true)}
               />
             ) : (

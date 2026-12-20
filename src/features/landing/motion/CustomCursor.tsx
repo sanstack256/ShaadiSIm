@@ -23,7 +23,7 @@ export function CustomCursor() {
     const move = (event: PointerEvent) => {
       if (event.pointerType === 'touch' || !(event.target instanceof Element)) return hide();
       const target = event.target;
-      if (!target.closest('.landing') || target.closest('[role=dialog]')) return hide();
+      if (!target.closest('.landing') || target.closest('.modal-backdrop')) return hide();
       pointerX.set(event.clientX);
       pointerY.set(event.clientY);
       const view = target.closest<HTMLElement>('[data-cursor="view"]');

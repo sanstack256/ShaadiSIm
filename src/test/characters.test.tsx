@@ -68,10 +68,10 @@ describe('Character asset architecture', () => {
     expect(screen.getByText('Worried')).toBeInTheDocument();
   });
 
-  it('resolves supplied transparent PNG illustrations for Kamla Dadi', () => {
+  it('resolves supplied optimized WebP illustrations for Kamla Dadi', () => {
     const dadiHappy = resolveCharacterAsset('kamla-dadi', 'happy');
     expect(dadiHappy.available).toBe(true);
-    expect(dadiHappy.format).toBe('png');
+    expect(dadiHappy.format).toBe('webp');
     expect(dadiHappy.src).toBeTruthy();
   });
 

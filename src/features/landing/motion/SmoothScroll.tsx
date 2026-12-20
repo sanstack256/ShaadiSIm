@@ -37,8 +37,13 @@ export function ScrollLock({ locked }: { locked: boolean }) {
   const lenis = useLenis();
   useEffect(() => {
     if (!locked || !lenis) return;
+    const dialog = document.querySelector('.landing .modal-dialog');
+    dialog?.setAttribute('data-lenis-prevent', '');
     lenis.stop();
-    return () => lenis.start();
+    return () => {
+      dialog?.removeAttribute('data-lenis-prevent');
+      lenis.start();
+    };
   }, [lenis, locked]);
   return null;
 }

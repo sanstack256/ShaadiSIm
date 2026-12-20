@@ -23,7 +23,8 @@ export function Preloader({ show }: { show: boolean }) {
   }, [show, done]);
   if (!show || done) return null;
   return <div className="landing-intro" aria-hidden="true">
-    <span ref={counter}>0</span><small>Guests seated</small>
+    <span ref={counter}>0</span>
+    <small>Guests seated</small>
     <svg viewBox="0 0 1000 80" preserveAspectRatio="none"><ellipse cx="500" cy="0" rx="620" ry="80" /></svg>
   </div>;
 }

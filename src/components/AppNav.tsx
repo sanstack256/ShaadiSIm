@@ -18,6 +18,8 @@ export interface AppNavProps {
   readonly rightSlot?: ReactNode;
   readonly transparentAtTop?: boolean;
   readonly heroDark?: boolean;
+  readonly overlayScrolled?: boolean;
+  readonly overlayHidden?: boolean;
 }
 
 interface NavItem {
@@ -67,12 +69,15 @@ export function AppNav({
   rightSlot,
   transparentAtTop = false,
   heroDark = false,
+  overlayScrolled,
+  overlayHidden,
 }: AppNavProps) {
   const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
 
   useEffect(() => {
+    if (overlayScrolled !== undefined) return;
     if (!transparentAtTop) {
       setScrolled(true);
       return;
@@ -83,18 +88,21 @@ export function AppNav({
     handleScroll();
     window.addEventListener('scroll', handleScroll, { passive: true });
     return () => window.removeEventListener('scroll', handleScroll);
-  }, [transparentAtTop]);
+  }, [transparentAtTop, overlayScrolled]);
+
+  const isScrolled = overlayScrolled ?? scrolled;
 
   return (
     <header
       className={cn(
         'app-nav',
         transparentAtTop && 'app-nav--overlay',
-        transparentAtTop && !scrolled && 'app-nav--transparent',
-        transparentAtTop && !scrolled && heroDark && 'app-nav--on-dark',
-        transparentAtTop && scrolled && 'app-nav--scrolled',
+        transparentAtTop && !isScrolled && 'app-nav--transparent',
+        transparentAtTop && !isScrolled && heroDark && 'app-nav--on-dark',
+        transparentAtTop && isScrolled && 'app-nav--scrolled',
       )}
-      data-nav-scrolled={scrolled ? 'true' : 'false'}
+      data-nav-hidden={overlayHidden && !mobileMenuOpen ? 'true' : undefined}
+      data-nav-scrolled={isScrolled ? 'true' : 'false'}
     >
       <div className="container app-nav__inner">
         <Link

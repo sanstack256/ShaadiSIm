@@ -4,7 +4,7 @@
 
 ShaadiSim is an interactive Indian winter wedding seating planner built for Winter Hacks 2026. It helps wedding planners and families seat ~400 guests while respecting heater warmth, draught zones, wheelchair accessibility, keep-apart family constraints, and minimal-move late-RSVP repairs.
 
-## Current Status: Stage 4 Complete — Deployed & Verified End-to-End on AWS (`ap-south-1`)
+## Current Status: Stage 5 Complete — Late RSVP Repair Live & Verified End-to-End on AWS (`ap-south-1`)
 
 This repository now includes:
 
@@ -22,13 +22,13 @@ This repository now includes:
   - Four interactive environmental overlays (**Warmth**, **Draught**, **Accessibility**, **Feuds**; Warmth & Draught active by default).
   - Guest Management panel with search, family dropdown, attribute filter chips (Elders, Wheelchair, Late RSVP, Unseated), collapsible family accordions with `seated/total` counts, HTML5 drag-and-drop placement, and keyboard-accessible Move modal (`M` shortcut).
   - Real-time manual seating validation via `shared/solver/evaluate.ts` (never silently violating hard constraints), Right Insights panel (**Rules**, **Score**, **Why?**, and docked **Meera Coach**), horizontal **Warmth Timeline** (7 PM–11 PM) driving Kamla Dadi's state, bounded immutable **Undo/Redo** (`Ctrl/Cmd+Z`, `Ctrl/Cmd+Shift+Z`), and Hall Settings modal.
-  - Auto-seat and Late RSVP Repair buttons in the bottom action dock are clearly marked and disabled pending Stage 3 AWS Step Functions integration.
+  - **Stage 5 Late RSVP Repair & Plan Version History:** Planners can add a late RSVP guest (name, household, elder/wheelchair/warm needs, keep-apart hard conflicts, seat-with preferences), review with advisory feasibility pre-check, invoke the deployed AWS Step Functions `ShaadiSim-prod-LateRsvp` workflow in `preview` mode, compare up to three genuine repair strategies (`Direct Insertion`, `Minimal Swap`, `Local Table Reshuffle`) with transparent `strategyAudit`, preview any alternative non-destructively on the SVG Hall canvas without mutating the saved plan, explicitly commit the chosen option atomically with OCC & idempotency (`Plan vN+1`), and inspect immutable historical plan versions from DynamoDB (`History (vN)`).
 - **Shared Deterministic Solver (`shared/`):** See above and [docs/INTELLIGENCE_ENGINE.md](docs/INTELLIGENCE_ENGINE.md) for mathematical definitions, constraints, repair strategies, and benchmark methodology.
-- **AWS SAM Backend (`backend/`):** Ready for `ap-south-1` deployment (`backend/template.yaml`, `backend/Makefile`, `backend/samconfig.toml`):
+- **AWS SAM Backend (`backend/`):** Deployed and verified live in `ap-south-1` (`shaadisim-backend-prod`, `backend/template.yaml`, `backend/Makefile`, `backend/samconfig.toml`):
   - **11 AWS Lambda functions** (`nodejs22.x`, `arm64`, `esbuild` minified bundles)
-  - **API Gateway HTTP API v2** with 9 routes, strict CORS, route throttling (`POST /sessions` at 5 RPS / 10 burst), and HS256 signed anonymous planner session JWTs (`POST /sessions` → `ApiSessionFunction` + `ApiAuthorizerFunction` backed by SSM Parameter Store `SecureString`)
-  - **2 Step Functions Standard workflows** (`auto-seat.asl.json` and `late-rsvp.asl.json`, 13 states each) with 2-phase `STARTING`→`RUNNING` dispatch recovery and poll-time reconciliation
-  - **Single-table Amazon DynamoDB (`PAY_PER_REQUEST`)** with optimistic concurrency control (`activePlanVersion`, `weddingRevision`), `ClientRequestToken` transaction safety, and TTL on staging/idempotency items
+  - **API Gateway HTTP API v2** with 10 routes (including `POST /weddings/{weddingId}/executions/{executionId}/commit`), strict CORS, route throttling (`POST /sessions` at 5 RPS / 10 burst), and HS256 signed anonymous planner session JWTs (`POST /sessions` → `ApiSessionFunction` + `ApiAuthorizerFunction` backed by SSM Parameter Store `SecureString`)
+  - **2 Step Functions Standard workflows** (`auto-seat.asl.json` with 3-way parallel `Map` state, and `late-rsvp.asl.json` with `preview`/`auto` branching) with 2-phase `STARTING`→`RUNNING` dispatch recovery and poll-time reconciliation
+  - **Single-table Amazon DynamoDB (`PAY_PER_REQUEST`)** with optimistic concurrency control (`activePlanVersion`, `weddingRevision`), `ClientRequestToken` transaction safety, immutable `PLAN#v{N}` history, and TTL on staging/idempotency items
 
 ## Where AWS Fits
 
@@ -79,7 +79,14 @@ npm --prefix backend ci
 npm --prefix backend run typecheck
 npm --prefix backend run test
 cd backend && sam validate --lint --template-file template.yaml --region ap-south-1
-cd backend && sam build --template-file template.yaml --parallel
+# Live AWS E2E acceptance suites (against deployed ap-south-1 API Gateway)
+API_BASE_URL=https://mj6lxgzrth.execute-api.ap-south-1.amazonaws.com/prod \
+  ORIGIN=https://shaadisim.amplify.app \
+  node backend/scripts/e2e-live-aws.mjs
+
+API_BASE_URL=https://mj6lxgzrth.execute-api.ap-south-1.amazonaws.com/prod \
+  ORIGIN=https://shaadisim.amplify.app \
+  node backend/scripts/e2e-stage5-live-aws.mjs
 ```
 
 ## AWS Backend Deployment (SAM in `ap-south-1`)
@@ -104,6 +111,6 @@ cd backend && sam build --template-file template.yaml --parallel
 ## Known Limitations (Honest)
 
 - Prakash Uncle and Chintu character illustrations are not yet supplied in `src/assets/characters/` and currently display accessible fallback slots until added.
-- Late RSVP Repair UI trigger in the Hall bottom action dock remains reserved for Stage 5 (the deployed AWS Step Functions Late RSVP workflow itself is live and verified via API tests).
+- Historical version inspection (`PlanVersionModal`) loads immutable versions from DynamoDB read-only into the local canvas (creating a new forward rollback plan version on DynamoDB is not yet wired as a separate API endpoint, by design to prevent mutating history).
 - Stage 6 Chaos Rehearsal Simulator UI (`/hall/sim`) remains a route shell until its designated stage.
 - Billing alarm/budget creation in AWS Billing & Cost Management should be confirmed by the project owner in AWS Settings.

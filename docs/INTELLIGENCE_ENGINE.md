@@ -130,4 +130,31 @@ const multi = solveMultiSeed(guests, tables, zones, [101, 202, 303, 404, 505], 2
 - **Heuristic optimality:** Local search and multi-hop repair are bounded heuristic algorithms; outside the 0-move direct-insertion case (`proven_zero_move_minimum`), the engine does not prove global mathematical optimality across all possible seatings.
 - **Clique lower bound:** Keep-apart infeasibility detection uses a deterministic greedy maximal clique lower bound rather than an exponential exact graph-colouring solver, so subtle non-clique chromatic conflicts may report `search_budget_exhausted` instead of `proven_infeasible`.
 - **Geometric thermal model:** Warmth and draught scores are configured `0–100` geometric indices and do not model physical HVAC thermodynamics, actual °C air temperatures, or real-time wind measurements.
-- **Scale ceiling:** Benchmarked and verified up to 400 guests / 40 tables (sub-20 ms solve and <5 ms repair on Node.js); workloads far exceeding 400 guests have not been profiled for Lambda/DynamoDB payload ceilings.
+- **Scale ceiling:** Benchmarked and verified up to 400 guests / 40 tables (sub-20 ms solve and <6 ms repair on Node.js); workloads far exceeding 400 guests have not been profiled for Lambda/DynamoDB payload ceilings.
+
+## 10. Stage 5 Late RSVP Preview, Explicit Option Selection & AWS Persistence
+
+### Why a Minimal Backend Extension Was Necessary
+In Stage 4, `POST /weddings/{weddingId}/late-rsvp` always auto-committed `bestOption` at the end of `ShaadiSim-prod-LateRsvp`. To let planners compare genuine alternatives, preview non-destructively on the Hall SVG canvas, and explicitly confirm which option to commit — without adding any new Lambda functions or breaking existing `auto` callers — Stage 5 extended the existing architecture with the smallest safe delta:
+
+1. **Optional `commitMode: 'auto' | 'preview'` (default `'auto'`)** on `POST /weddings/{weddingId}/late-rsvp`.
+2. **Step Functions `late-rsvp.asl.json` Choice (`IsCommitModePreview`):**
+   - In `'auto'` mode (default), behaves identically to Stage 4 (`PersistRepairedVersion` → `LateRsvpSucceeded`).
+   - In `'preview'` mode, routes to `StageRepairOptions` (`WfPersistResultFunction`, `action: 'STAGE_OPTIONS'`) → `LateRsvpAwaitingSelection` (`Succeed`), setting DynamoDB `EXEC#` status to `AWAITING_SELECTION` while keeping the active plan version untouched and staging all ranked `options[]` and `strategyAudit[]`.
+3. **Explicit Commit Route (`POST /weddings/{weddingId}/executions/{executionId}/commit`)** on existing `ApiPlansFunction` (still 11 Lambda functions total):
+   - Verifies JWT authorizer `plannerId === wedding.ownerId`, required `Idempotency-Key`, execution belongs to the wedding and is in `AWAITING_SELECTION`, and `optionId` exists in the staged execution options (rejects unknown options with `400`).
+   - Re-validates the selected option independently with `evaluatePlan` (0 hard violations required).
+   - Enforces optimistic concurrency control (`expectedBaseVersion` + `expectedWeddingRevision`; stale requests return `409`) and commits atomically via `TransactWriteItems` creating an immutable `PLAN#v{N+1}` while leaving `PLAN#v{N}` untouched.
+   - Replays duplicate commit `Idempotency-Key` requests safely (`200`, `idempotentReplay: true`) without creating duplicate plan versions.
+
+### Strategy Distinction & Transparency (`strategyAudit`)
+- **Strategy A (`direct_insertion`):** Zero existing guest moves; optimal when compatible open seats satisfy all hard constraints (`optimalityGuarantee: 'proven_zero_move_minimum'`).
+- **Strategy B (`minimal_swap`):** Displaces the minimal 1-hop (or bounded 2-hop) existing guest(s) when hard constraints block direct insertion, or performs at most one improving 1-guest family/warmth swap when an open seat splits a household or leaves a warm-preferring arrival cold.
+- **Strategy C (`local_reshuffle`):** Consolidates arriving household members within the affected 2–4 table local neighbourhood while freezing untouched tables.
+- Every strategy's outcome is recorded in `strategyAudit[]` (`produced`, `deduplicated_equivalent`, or `infeasible`) so the UI never fabricates duplicate cards and transparently explains why fewer than 3 options appear when strategies converge.
+
+### Measured Stage 5 400-Guest Repair Benchmarks
+Measured on Node.js via `src/test/late-rsvp.test.tsx` (396 seated + 4 late arrivals = 400 guests across 40 tables, 5 seeded runs):
+- **p50:** `3.19 ms`
+- **p95 / max:** `4.52 ms`
+- **Live AWS Lambda (`WfRepairRsvpFunction`, `arm64`, 12+3=15 guests, 3 distinct strategies produced):** `103 ms` duration (`exec_85f0c865f9d93345a715a737e86e2902`), `WfPersistResultFunction` `STAGE_OPTIONS`: `81 ms`, `ApiPlansFunction` atomic commit: `108 ms`.

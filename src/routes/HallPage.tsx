@@ -11,6 +11,7 @@ import {
   ArrowRightLeft,
   Cloud,
   Flame,
+  History,
   PanelLeftClose,
   PanelLeftOpen,
   PanelRightClose,
@@ -23,7 +24,13 @@ import {
   Undo2,
   UserPlus,
 } from 'lucide-react';
-import type { CharacterExpression, Guest } from '../domain/types';
+import type {
+  CharacterExpression,
+  Guest,
+  PersistedPlanRecord,
+  RepairOption,
+  RepairStrategyAuditEntry,
+} from '../domain/types';
 import { buildSymmetricKeepApartMap, evaluatePlan } from '../../shared/solver';
 import { appEnv } from '../config/env';
 import { ApiClientError, apiClient } from '../api/client';
@@ -38,6 +45,7 @@ import {
 import {
   createDemoWeddingFixture,
   DEMO_DEFAULT_HOUR,
+  type FamilyMeta,
 } from '../fixtures/demoWedding';
 import {
   createPlanHistory,
@@ -63,6 +71,12 @@ import {
 import { WarmthTimeline } from '../features/hall/WarmthTimeline';
 import { MoveGuestModal } from '../features/hall/MoveGuestModal';
 import { HallSettingsModal } from '../features/hall/HallSettingsModal';
+import {
+  LateRsvpModal,
+  type LateRsvpFailureState,
+  type LateRsvpPhase,
+} from '../features/hall/LateRsvpModal';
+import { PlanVersionModal } from '../features/hall/PlanVersionModal';
 import { ArchitectureModal } from '../features/landing/ArchitectureModal';
 import { cn } from '../utils/cn';
 import './HallPage.css';
@@ -96,6 +110,10 @@ export function HallPage() {
   const isDemoMode = searchParams.get('demo') === '1';
 
   const fixture = useMemo(() => createDemoWeddingFixture(), []);
+  const [guests, setGuests] = useState<readonly Guest[]>(() => fixture.guests);
+  const [families, setFamilies] = useState<Readonly<Record<string, FamilyMeta>>>(
+    () => fixture.families,
+  );
   const [history, dispatchHistory] = useReducer(
     planHistoryReducer,
     fixture.initialPlan,
@@ -127,6 +145,37 @@ export function HallPage() {
   const [moveModalGuestId, setMoveModalGuestId] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [architectureOpen, setArchitectureOpen] = useState(false);
+  const [versionHistoryOpen, setVersionHistoryOpen] = useState(false);
+
+  // Stage 5 Late RSVP repair workflow & non-destructive preview state
+  const [lateRsvpOpen, setLateRsvpOpen] = useState(false);
+  const [lateRsvpPhase, setLateRsvpPhase] = useState<LateRsvpPhase>('form');
+  const [lateRsvpExecutionId, setLateRsvpExecutionId] = useState<string | undefined>(
+    undefined,
+  );
+  const [lateRsvpStep, setLateRsvpStep] = useState<string | undefined>(undefined);
+  const [lateRsvpBaseMeta, setLateRsvpBaseMeta] = useState<{
+    baseVersion: number;
+    weddingRevision: number;
+  } | null>(null);
+  const [pendingLateGuest, setPendingLateGuest] = useState<Guest | null>(null);
+  const [repairOptions, setRepairOptions] = useState<readonly RepairOption[]>([]);
+  const [repairAudit, setRepairAudit] = useState<readonly RepairStrategyAuditEntry[]>(
+    [],
+  );
+  const [selectedRepairOptionId, setSelectedRepairOptionId] = useState<string | null>(
+    null,
+  );
+  const [previewRepairOption, setPreviewRepairOption] = useState<RepairOption | null>(
+    null,
+  );
+  const [lateRsvpFailure, setLateRsvpFailure] =
+    useState<LateRsvpFailureState | null>(null);
+  const [persistedWedding, setPersistedWedding] = useState<{
+    weddingId: string;
+    revision: number;
+    activePlanVersion: number;
+  } | null>(null);
 
   // Collapsible side panels for tablet/mobile or distraction-free canvas focus
   const [guestsPanelOpen, setGuestsPanelOpen] = useState<boolean>(() => {
@@ -157,31 +206,45 @@ export function HallPage() {
   const awsWeddingRef = useRef<{ weddingId: string; revision: number } | null>(null);
   const awsInFlightRef = useRef(false);
 
+  // Non-destructive preview overlay: original saved plan stays immutable until confirmed
+  const displayPlan = previewRepairOption ? previewRepairOption.plan : plan;
+  const displayGuests = useMemo(() => {
+    if (!previewRepairOption || !pendingLateGuest) return guests;
+    if (guests.some((g) => g.id === pendingLateGuest.id)) return guests;
+    return [...guests, pendingLateGuest];
+  }, [previewRepairOption, pendingLateGuest, guests]);
+
   // Authoritative local evaluation using shared/solver/evaluate.ts
   const evaluation = useMemo(
     () =>
-      evaluatePlan(plan, fixture.guests, fixture.tables, fixture.zones, atHour),
-    [plan, fixture.guests, fixture.tables, fixture.zones, atHour],
+      evaluatePlan(
+        displayPlan,
+        displayGuests,
+        fixture.tables,
+        fixture.zones,
+        atHour,
+      ),
+    [displayPlan, displayGuests, fixture.tables, fixture.zones, atHour],
   );
 
   const rules = useMemo(
     () =>
       summarizeRulesFromEvaluation(
         evaluation,
-        plan,
-        fixture.guests,
+        displayPlan,
+        displayGuests,
         fixture.tables,
       ),
-    [evaluation, plan, fixture.guests, fixture.tables],
+    [evaluation, displayPlan, displayGuests, fixture.tables],
   );
 
   const guestById = useMemo(
-    () => new Map<string, Guest>(fixture.guests.map((g) => [g.id, g])),
-    [fixture.guests],
+    () => new Map<string, Guest>(displayGuests.map((g) => [g.id, g])),
+    [displayGuests],
   );
   const keepApartMap = useMemo(
-    () => buildSymmetricKeepApartMap(fixture.guests),
-    [fixture.guests],
+    () => buildSymmetricKeepApartMap(displayGuests),
+    [displayGuests],
   );
 
   const selectedGuest = selectedGuestId
@@ -198,7 +261,7 @@ export function HallPage() {
   const relatedGuestIds = useMemo(() => {
     const ids = new Set<string>();
     if (!selectedGuest) return ids;
-    for (const g of fixture.guests) {
+    for (const g of displayGuests) {
       if (g.id !== selectedGuest.id && g.familyId === selectedGuest.familyId) {
         ids.add(g.id);
       }
@@ -209,13 +272,13 @@ export function HallPage() {
       for (const eid of enemies) ids.add(eid);
     }
     return ids;
-  }, [selectedGuest, fixture.guests, keepApartMap]);
+  }, [selectedGuest, displayGuests, keepApartMap]);
 
-  // Tables highlighted from selected guest OR clicked rule
+  // Tables highlighted from selected guest, clicked rule, OR active repair preview diff
   const highlightedTableIds = useMemo(() => {
     const ids = new Set<string>();
     if (selectedGuestId) {
-      const seat = plan.seats[selectedGuestId];
+      const seat = displayPlan.seats[selectedGuestId];
       if (seat) ids.add(seat.tableId);
     }
     if (activeRuleId) {
@@ -224,28 +287,43 @@ export function HallPage() {
         for (const tid of rule.affectedTableIds) ids.add(tid);
       }
     }
+    if (previewRepairOption) {
+      for (const m of previewRepairOption.movedGuests) {
+        if (m.fromTableId) ids.add(m.fromTableId);
+        ids.add(m.toTableId);
+      }
+    }
     return ids;
-  }, [selectedGuestId, plan.seats, activeRuleId, rules]);
+  }, [selectedGuestId, displayPlan.seats, activeRuleId, rules, previewRepairOption]);
 
   const unseatedLateCount = useMemo(
     () =>
-      fixture.guests.filter((g) => g.rsvp === 'late' && !plan.seats[g.id])
+      displayGuests.filter((g) => g.rsvp === 'late' && !displayPlan.seats[g.id])
         .length,
-    [fixture.guests, plan.seats],
+    [displayGuests, displayPlan.seats],
   );
 
   const unseatedTotalCount = useMemo(
-    () => fixture.guests.filter((g) => !plan.seats[g.id]).length,
-    [fixture.guests, plan.seats],
+    () => displayGuests.filter((g) => !displayPlan.seats[g.id]).length,
+    [displayGuests, displayPlan.seats],
   );
 
   const handleManualSeatMove = useCallback(
     (guestId: string, targetTableId: string) => {
+      if (previewRepairOption) {
+        notify({
+          title: 'Exit preview first',
+          description: 'Confirm or exit the Late RSVP preview before making manual edits.',
+          tone: 'info',
+          characterId: 'meera',
+        });
+        return;
+      }
       const proposal = proposeManualMove({
         plan,
         guestId,
         targetTableId,
-        guests: fixture.guests,
+        guests,
         tables: fixture.tables,
         zones: fixture.zones,
         atHour,
@@ -287,17 +365,18 @@ export function HallPage() {
         characterId: proposal.affectedCharacterId,
       });
     },
-    [plan, fixture.guests, fixture.tables, fixture.zones, atHour, evaluation.score, notify],
+    [previewRepairOption, plan, guests, fixture.tables, fixture.zones, atHour, evaluation.score, notify],
   );
 
   const handleUnseatGuest = useCallback(
     (guestId: string) => {
+      if (previewRepairOption) return;
       const guest = guestById.get(guestId);
       if (!guest || !plan.seats[guestId]) return;
       const { nextPlan, evaluation: nextEval } = proposeUnseatGuest({
         plan,
         guestId,
-        guests: fixture.guests,
+        guests,
         tables: fixture.tables,
         zones: fixture.zones,
         atHour,
@@ -317,7 +396,7 @@ export function HallPage() {
         characterId: 'meera',
       });
     },
-    [guestById, plan, fixture.guests, fixture.tables, fixture.zones, atHour, notify],
+    [previewRepairOption, guestById, plan, guests, fixture.tables, fixture.zones, atHour, notify],
   );
 
   const handleUndo = useCallback(() => {
@@ -347,6 +426,10 @@ export function HallPage() {
   }, [history.future.length, notify]);
 
   const handleResetDemo = useCallback(() => {
+    setGuests(fixture.guests);
+    setFamilies(fixture.families);
+    setPreviewRepairOption(null);
+    setPendingLateGuest(null);
     dispatchHistory({ type: 'RESET', plan: fixture.initialPlan });
     setAtHour(DEMO_DEFAULT_HOUR);
     setActiveRuleId(null);
@@ -387,13 +470,13 @@ export function HallPage() {
   const handleSelectGuest = useCallback(
     (guestId: string) => {
       setSelectedGuestId(guestId);
-      const seat = plan.seats[guestId];
+      const seat = displayPlan.seats[guestId];
       if (seat) {
         setSelectedTableId(seat.tableId);
       }
       setActiveInsightsTab('why');
     },
-    [plan.seats],
+    [displayPlan.seats],
   );
 
   const handleSelectTable = useCallback((tableId: string) => {
@@ -447,12 +530,17 @@ export function HallPage() {
         expectedRevision: revision,
         tables: fixture.tables,
         zones: fixture.zones,
-        guests: fixture.guests,
+        guests,
       });
       awsWeddingRef.current = {
         weddingId: saved.weddingId,
         revision: saved.weddingRevision,
       };
+      setPersistedWedding({
+        weddingId: saved.weddingId,
+        revision: saved.weddingRevision,
+        activePlanVersion: saved.activePlanVersion,
+      });
 
       const idempotencyKey = createIdempotencyKey('autoseat');
       const started = await apiClient.startAutoSeat(
@@ -491,6 +579,11 @@ export function HallPage() {
       if (terminal.status === 'SUCCEEDED') {
         // Refresh directly from persisted DynamoDB plan version
         const persisted = await apiClient.getLatestPlan(weddingId);
+        setPersistedWedding({
+          weddingId,
+          revision: awsWeddingRef.current?.revision ?? 1,
+          activePlanVersion: persisted.plan.version,
+        });
         dispatchHistory({ type: 'COMMIT', nextPlan: persisted.plan });
         const summary = `AWS Auto-seat succeeded (v${persisted.plan.version}, score ${persisted.evaluation.score}/100, exec ${terminal.executionId}).`;
         setAwsWorkflow({
@@ -565,7 +658,406 @@ export function HallPage() {
     } finally {
       awsInFlightRef.current = false;
     }
-  }, [atHour, fixture, notify]);
+  }, [atHour, fixture, guests, notify]);
+
+  const handleResetLateRsvpFlow = useCallback(() => {
+    setLateRsvpPhase('form');
+    setLateRsvpExecutionId(undefined);
+    setLateRsvpStep(undefined);
+    setLateRsvpFailure(null);
+    setRepairOptions([]);
+    setRepairAudit([]);
+    setSelectedRepairOptionId(null);
+    setPreviewRepairOption(null);
+    setPendingLateGuest(null);
+  }, []);
+
+  const handleSubmitLateRsvp = useCallback(
+    async (newGuest: Guest) => {
+      if (!apiClient.isConfigured || awsInFlightRef.current) return;
+
+      awsInFlightRef.current = true;
+      setPendingLateGuest(newGuest);
+      setLateRsvpFailure(null);
+      setPreviewRepairOption(null);
+      setLateRsvpPhase('submitting');
+      setLateRsvpStep('PREPARING_AUTHORITATIVE_BASE_PLAN');
+
+      try {
+        await apiClient.ensureSession();
+
+        // Ensure an authoritative persisted base plan exists in DynamoDB before repairing
+        let weddingId = persistedWedding?.weddingId ?? awsWeddingRef.current?.weddingId;
+        let baseVersion = persistedWedding?.activePlanVersion ?? 0;
+        let weddingRevision = persistedWedding?.revision ?? awsWeddingRef.current?.revision ?? 0;
+
+        if (!weddingId || baseVersion < 1) {
+          if (!weddingId) {
+            const suffix =
+              typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+                ? crypto.randomUUID().slice(0, 8)
+                : String(Date.now()).slice(-8);
+            weddingId = `sharma-verma-${suffix}`;
+          }
+          const saved = await apiClient.saveWedding(weddingId, {
+            name: fixture.fixtureLabel,
+            expectedRevision: weddingRevision,
+            tables: fixture.tables,
+            zones: fixture.zones,
+            guests,
+          });
+          weddingRevision = saved.weddingRevision;
+          awsWeddingRef.current = { weddingId, revision: weddingRevision };
+
+          // Bootstrap authoritative v1 via Step Functions Auto-seat so Late RSVP repairs a real persisted plan
+          const bootStart = await apiClient.startAutoSeat(
+            weddingId,
+            { seed: fixture.seed, atHour },
+            createIdempotencyKey('autoseat_boot'),
+          );
+          setLateRsvpPhase('running');
+          setLateRsvpExecutionId(bootStart.executionId);
+          setLateRsvpStep('BOOTSTRAPPING_BASE_PLAN_V1');
+
+          let bootExec = await apiClient.getExecution(weddingId, bootStart.executionId);
+          for (let i = 0; i < 60; i += 1) {
+            if (['SUCCEEDED', 'FAILED', 'CONFLICT'].includes(bootExec.status)) break;
+            setLateRsvpStep(`BASE_PLAN:${bootExec.currentStep}`);
+            await new Promise((r) => setTimeout(r, 550));
+            bootExec = await apiClient.getExecution(weddingId, bootStart.executionId);
+          }
+          if (bootExec.status !== 'SUCCEEDED' || !bootExec.resultPlanVersion) {
+            throw new Error(
+              bootExec.diagnostics?.[0] ??
+                bootExec.error ??
+                'Unable to persist base plan v1 before Late RSVP repair.',
+            );
+          }
+          const baseRecord = await apiClient.getPlanVersion(
+            weddingId,
+            bootExec.resultPlanVersion,
+          );
+          baseVersion = baseRecord.plan.version;
+          dispatchHistory({ type: 'COMMIT', nextPlan: baseRecord.plan });
+          setPersistedWedding({
+            weddingId,
+            revision: weddingRevision,
+            activePlanVersion: baseVersion,
+          });
+        } else {
+          // Verify latest authoritative version & revision before requesting repair
+          const freshWedding = await apiClient.getWedding(weddingId);
+          if (
+            freshWedding.activePlanVersion !== baseVersion ||
+            freshWedding.weddingRevision !== weddingRevision
+          ) {
+            setLateRsvpFailure({
+              category: 'STALE_REVISION',
+              message: `Plan changed on the server (loaded v${baseVersion} rev ${weddingRevision}, latest is v${freshWedding.activePlanVersion} rev ${freshWedding.weddingRevision}). Reload the latest plan before submitting Late RSVP.`,
+            });
+            setLateRsvpPhase('failed');
+            return;
+          }
+          baseVersion = freshWedding.activePlanVersion;
+          weddingRevision = freshWedding.weddingRevision;
+        }
+
+        const lateStart = await apiClient.startLateRsvp(
+          weddingId,
+          {
+            baseVersion,
+            addGuests: [newGuest],
+            seed: fixture.seed,
+            atHour,
+            commitMode: 'preview',
+          },
+          createIdempotencyKey('latersvp'),
+        );
+
+        setLateRsvpPhase('running');
+        setLateRsvpExecutionId(lateStart.executionId);
+        setLateRsvpStep('DISPATCHED_TO_STEP_FUNCTIONS');
+        setLateRsvpBaseMeta({ baseVersion, weddingRevision });
+
+        let execStatus = await apiClient.getExecution(weddingId, lateStart.executionId);
+        for (let i = 0; i < 60; i += 1) {
+          if (
+            ['AWAITING_SELECTION', 'SUCCEEDED', 'FAILED', 'CONFLICT'].includes(
+              execStatus.status,
+            )
+          ) {
+            break;
+          }
+          setLateRsvpStep(execStatus.currentStep);
+          await new Promise((r) => setTimeout(r, 550));
+          execStatus = await apiClient.getExecution(weddingId, lateStart.executionId);
+        }
+
+        if (
+          execStatus.status === 'AWAITING_SELECTION' &&
+          execStatus.options &&
+          execStatus.options.length > 0
+        ) {
+          setRepairOptions(execStatus.options);
+          setRepairAudit(execStatus.strategyAudit ?? []);
+          setSelectedRepairOptionId(execStatus.options[0]?.optionId ?? null);
+          setLateRsvpBaseMeta({
+            baseVersion: execStatus.expectedBaseVersion ?? baseVersion,
+            weddingRevision: execStatus.expectedWeddingRevision ?? weddingRevision,
+          });
+          setLateRsvpPhase('comparing');
+          setLiveAnnouncement(
+            `AWS Late RSVP repair returned ${execStatus.options.length} valid alternative(s). Compare and preview before confirming.`,
+          );
+          return;
+        }
+
+        if (execStatus.status === 'FAILED' && execStatus.failureCategory === 'INFEASIBLE') {
+          setLateRsvpFailure({
+            category: 'INFEASIBLE',
+            message:
+              execStatus.error ??
+              'No feasible seating arrangement satisfies all hard constraints for this late guest.',
+            diagnostics: execStatus.diagnostics,
+          });
+          setLateRsvpPhase('failed');
+          return;
+        }
+
+        if (execStatus.status === 'CONFLICT') {
+          setLateRsvpFailure({
+            category: 'STALE_REVISION',
+            message:
+              execStatus.error ??
+              'The seating plan changed while repair was running. Reload the latest plan before retrying.',
+          });
+          setLateRsvpPhase('failed');
+          return;
+        }
+
+        setLateRsvpFailure({
+          category: 'INFRASTRUCTURE',
+          message:
+            execStatus.error ??
+            `Repair workflow ended with unexpected status "${execStatus.status}".`,
+          diagnostics: execStatus.diagnostics,
+        });
+        setLateRsvpPhase('failed');
+      } catch (error) {
+        if (error instanceof ApiClientError) {
+          if (error.status === 409) {
+            setLateRsvpFailure({
+              category: 'STALE_REVISION',
+              message: error.message,
+            });
+          } else if (error.status === 401 || error.status === 403) {
+            setLateRsvpFailure({
+              category: 'UNAUTHORIZED',
+              message: error.message,
+            });
+          } else if (error.status === 400) {
+            setLateRsvpFailure({
+              category: 'INVALID_INPUT',
+              message: error.message,
+            });
+          } else {
+            setLateRsvpFailure({
+              category: 'INFRASTRUCTURE',
+              message: error.message,
+            });
+          }
+        } else {
+          setLateRsvpFailure({
+            category: 'INFRASTRUCTURE',
+            message:
+              error instanceof Error
+                ? error.message
+                : 'Unexpected error communicating with AWS Late RSVP workflow.',
+          });
+        }
+        setLateRsvpPhase('failed');
+      } finally {
+        awsInFlightRef.current = false;
+      }
+    },
+    [persistedWedding, fixture, guests, atHour],
+  );
+
+  const handleCommitRepairOption = useCallback(
+    async (option: RepairOption) => {
+      if (
+        !persistedWedding ||
+        !lateRsvpExecutionId ||
+        !lateRsvpBaseMeta ||
+        awsInFlightRef.current
+      ) {
+        return;
+      }
+
+      awsInFlightRef.current = true;
+      setLateRsvpPhase('committing');
+      setLateRsvpFailure(null);
+
+      try {
+        const committed = await apiClient.commitRepairOption(
+          persistedWedding.weddingId,
+          lateRsvpExecutionId,
+          {
+            optionId: option.optionId,
+            expectedBaseVersion: lateRsvpBaseMeta.baseVersion,
+            expectedWeddingRevision: lateRsvpBaseMeta.weddingRevision,
+          },
+          createIdempotencyKey(`commit_${option.optionId}`),
+        );
+
+        // Independently retrieve the persisted plan & updated wedding from DynamoDB before updating UI
+        const [persistedPlan, refreshedWedding] = await Promise.all([
+          apiClient.getPlanVersion(
+            persistedWedding.weddingId,
+            committed.planVersion,
+          ),
+          apiClient.getWedding(persistedWedding.weddingId),
+        ]);
+
+        setGuests(refreshedWedding.guests);
+        if (pendingLateGuest && !families[pendingLateGuest.familyId]) {
+          setFamilies((prev) => ({
+            ...prev,
+            [pendingLateGuest.familyId]: {
+              id: pendingLateGuest.familyId,
+              name: pendingLateGuest.familyId,
+              shape: 'square',
+              tint: 'blush',
+            },
+          }));
+        }
+
+        setPersistedWedding({
+          weddingId: refreshedWedding.weddingId,
+          revision: refreshedWedding.weddingRevision,
+          activePlanVersion: persistedPlan.plan.version,
+        });
+        awsWeddingRef.current = {
+          weddingId: refreshedWedding.weddingId,
+          revision: refreshedWedding.weddingRevision,
+        };
+
+        setPreviewRepairOption(null);
+        setLateRsvpOpen(false);
+        dispatchHistory({ type: 'COMMIT', nextPlan: persistedPlan.plan });
+
+        const summary = `Committed "${option.label}" as Plan v${persistedPlan.plan.version} (${option.existingMovedCount} existing guest(s) moved, score ${persistedPlan.evaluation.score}/100, exec ${lateRsvpExecutionId}).`;
+        setAwsWorkflow({
+          status: 'succeeded',
+          executionId: lateRsvpExecutionId,
+          currentStep: 'COMMITTED',
+          planVersion: persistedPlan.plan.version,
+          message: summary,
+        });
+        setFeedback({
+          expression: 'happy',
+          message: summary,
+          succeeded: true,
+        });
+        setLiveAnnouncement(summary);
+        notify({
+          title: `Late RSVP committed (Plan v${persistedPlan.plan.version})`,
+          description: summary,
+          tone: 'success',
+          characterId: 'late-sharmas',
+        });
+        handleResetLateRsvpFlow();
+      } catch (error) {
+        if (error instanceof ApiClientError && error.status === 409) {
+          setLateRsvpFailure({
+            category: 'STALE_REVISION',
+            message: error.message,
+          });
+        } else if (
+          error instanceof ApiClientError &&
+          (error.status === 401 || error.status === 403)
+        ) {
+          setLateRsvpFailure({
+            category: 'UNAUTHORIZED',
+            message: error.message,
+          });
+        } else {
+          setLateRsvpFailure({
+            category: 'INFRASTRUCTURE',
+            message:
+              error instanceof Error
+                ? error.message
+                : 'Failed to persist selected Late RSVP alternative.',
+          });
+        }
+        setLateRsvpPhase('failed');
+        setLateRsvpOpen(true);
+      } finally {
+        awsInFlightRef.current = false;
+      }
+    },
+    [
+      persistedWedding,
+      lateRsvpExecutionId,
+      lateRsvpBaseMeta,
+      pendingLateGuest,
+      families,
+      notify,
+      handleResetLateRsvpFlow,
+    ],
+  );
+
+  const handleRefreshStalePlan = useCallback(async () => {
+    if (!persistedWedding) return;
+    try {
+      const [freshWedding, latest] = await Promise.all([
+        apiClient.getWedding(persistedWedding.weddingId),
+        apiClient.getLatestPlan(persistedWedding.weddingId),
+      ]);
+      setGuests(freshWedding.guests);
+      setPersistedWedding({
+        weddingId: freshWedding.weddingId,
+        revision: freshWedding.weddingRevision,
+        activePlanVersion: latest.plan.version,
+      });
+      awsWeddingRef.current = {
+        weddingId: freshWedding.weddingId,
+        revision: freshWedding.weddingRevision,
+      };
+      dispatchHistory({ type: 'COMMIT', nextPlan: latest.plan });
+      handleResetLateRsvpFlow();
+      notify({
+        title: `Reloaded Plan v${latest.plan.version}`,
+        description: 'Synced latest persisted wedding state from DynamoDB.',
+        tone: 'info',
+        characterId: 'meera',
+      });
+    } catch (error) {
+      notify({
+        title: 'Unable to reload latest plan',
+        description: error instanceof Error ? error.message : 'Network error.',
+        tone: 'warning',
+        characterId: 'gupta-ji',
+      });
+    }
+  }, [persistedWedding, handleResetLateRsvpFlow, notify]);
+
+  const handleInspectHistoricalVersion = useCallback(
+    (record: PersistedPlanRecord) => {
+      setPreviewRepairOption(null);
+      dispatchHistory({ type: 'COMMIT', nextPlan: record.plan });
+      const msg = `Loaded historical Plan v${record.plan.version} (score ${record.evaluation.score}/100) into canvas. Historical DynamoDB records remain immutable.`;
+      setFeedback({ expression: 'neutral', message: msg, succeeded: false });
+      setLiveAnnouncement(msg);
+      notify({
+        title: `Viewing Plan v${record.plan.version}`,
+        description: msg,
+        tone: 'info',
+        characterId: 'meera',
+      });
+    },
+    [notify],
+  );
 
   const toggleDemoMode = useCallback(() => {
     if (isDemoMode) {
@@ -618,6 +1110,8 @@ export function HallPage() {
         !moveModalGuestId &&
         !settingsOpen &&
         !architectureOpen &&
+        !lateRsvpOpen &&
+        !versionHistoryOpen &&
         selectedGuestId
       ) {
         event.preventDefault();
@@ -633,6 +1127,8 @@ export function HallPage() {
     moveModalGuestId,
     settingsOpen,
     architectureOpen,
+    lateRsvpOpen,
+    versionHistoryOpen,
     selectedGuestId,
   ]);
 
@@ -698,9 +1194,9 @@ export function HallPage() {
             aria-label="Guest management panel"
           >
             <GuestPanel
-              guests={fixture.guests}
-              families={fixture.families}
-              plan={plan}
+              guests={displayGuests}
+              families={families}
+              plan={displayPlan}
               selectedGuestId={selectedGuestId}
               relatedGuestIds={relatedGuestIds}
               onSelectGuest={handleSelectGuest}
@@ -741,8 +1237,15 @@ export function HallPage() {
                 }
               />
 
+              {persistedWedding && persistedWedding.activePlanVersion >= 1 && (
+                <StatusChip
+                  variant="info"
+                  label={`Plan v${persistedWedding.activePlanVersion}`}
+                />
+              )}
+
               <span className="hall-banner__summary">
-                {fixture.guests.length - unseatedTotalCount}/{fixture.guests.length}{' '}
+                {displayGuests.length - unseatedTotalCount}/{displayGuests.length}{' '}
                 seated · {unseatedTotalCount} waiting
               </span>
             </div>
@@ -760,12 +1263,12 @@ export function HallPage() {
                 </div>
               )}
 
-              <Tooltip content="Authoritative backend workflows connect via VITE_API_BASE_URL in Stage 3.">
+              <Tooltip content="Authoritative Auto-seat & Late RSVP workflows connect to AWS Step Functions via VITE_API_BASE_URL.">
                 <StatusChip
-                  variant={appEnv.isApiConfigured ? 'valid' : 'info'}
+                  variant={apiClient.isConfigured ? 'valid' : 'info'}
                   label={
-                    appEnv.isApiConfigured
-                      ? 'API configured'
+                    apiClient.isConfigured
+                      ? 'AWS API connected'
                       : 'Local solver active'
                   }
                 />
@@ -794,12 +1297,71 @@ export function HallPage() {
             </div>
           </div>
 
+          {/* Non-destructive Late RSVP Preview Banner (original plan remains untouched until confirmed) */}
+          {previewRepairOption && (
+            <div
+              className="hall-preview-banner"
+              role="region"
+              aria-label="Late RSVP non-destructive preview"
+            >
+              <div className="hall-preview-banner__info">
+                <CharacterFigure
+                  characterId="late-sharmas"
+                  expression="neutral"
+                  size="xs"
+                  alt="Previewing Late RSVP seating option"
+                />
+                <StatusChip variant="warm" label="Preview Only · Unsaved" />
+                <span className="hall-preview-banner__text">
+                  Previewing <strong>{previewRepairOption.label}</strong> (
+                  {previewRepairOption.existingMovedCount} existing guest
+                  {previewRepairOption.existingMovedCount === 1 ? '' : 's'} moved · Score{' '}
+                  {previewRepairOption.evaluation.score}/100). Original Plan v
+                  {plan.version} is unchanged.
+                </span>
+              </div>
+              <div className="hall-preview-banner__actions">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setLateRsvpOpen(true)}
+                >
+                  Compare Options
+                </Button>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  disabled={lateRsvpPhase === 'committing'}
+                  loading={lateRsvpPhase === 'committing'}
+                  loadingLabel="Committing"
+                  onClick={() => {
+                    void handleCommitRepairOption(previewRepairOption);
+                  }}
+                >
+                  Confirm &amp; Commit
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setPreviewRepairOption(null);
+                    setLiveAnnouncement(
+                      `Exited Late RSVP preview. Restored Plan v${plan.version} view.`,
+                    );
+                  }}
+                >
+                  Exit Preview
+                </Button>
+              </div>
+            </div>
+          )}
+
           <HallFloorPlan
             tables={fixture.tables}
             zones={fixture.zones}
-            guests={fixture.guests}
-            families={fixture.families}
-            plan={plan}
+            guests={displayGuests}
+            families={families}
+            plan={displayPlan}
             evaluation={evaluation}
             atHour={atHour}
             overlays={overlays}
@@ -825,7 +1387,7 @@ export function HallPage() {
             onChangeHour={setAtHour}
             zones={fixture.zones}
             evaluation={evaluation}
-            plan={plan}
+            plan={displayPlan}
             dadiGuestId={fixture.signatureGuestIds.kamlaDadi}
           />
 
@@ -959,18 +1521,42 @@ export function HallPage() {
                 </span>
               </Tooltip>
 
-              <Tooltip content="Reserved for Stage 5: Late RSVP minimal-move repair UI via AWS Step Functions & DynamoDB.">
+              <Tooltip
+                content={
+                  apiClient.isConfigured
+                    ? 'Add a late RSVP guest and compare minimal-move repair strategies via AWS Step Functions.'
+                    : 'Open Late RSVP form (requires VITE_API_BASE_URL to execute the AWS Step Functions repair workflow).'
+                }
+              >
                 <span>
                   <Button
-                    variant="secondary"
+                    variant={lateRsvpPhase === 'comparing' ? 'primary' : 'secondary'}
                     size="sm"
-                    disabled
+                    disabled={
+                      awsWorkflow.status === 'submitting' ||
+                      awsWorkflow.status === 'running' ||
+                      lateRsvpPhase === 'committing'
+                    }
                     leftIcon={<UserPlus size={15} aria-hidden="true" />}
+                    onClick={() => setLateRsvpOpen(true)}
                   >
-                    Late RSVP Repair (Stage 5)
+                    {lateRsvpPhase === 'comparing' && repairOptions.length > 0
+                      ? `Compare Repair (${repairOptions.length})`
+                      : 'Late RSVP Repair'}
                   </Button>
                 </span>
               </Tooltip>
+
+              {persistedWedding && persistedWedding.activePlanVersion >= 1 && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  leftIcon={<History size={15} aria-hidden="true" />}
+                  onClick={() => setVersionHistoryOpen(true)}
+                >
+                  History (v{persistedWedding.activePlanVersion})
+                </Button>
+              )}
 
               <Button
                 variant="ghost"
@@ -1006,10 +1592,10 @@ export function HallPage() {
               activeRuleId={activeRuleId}
               onSelectRule={handleSelectRule}
               evaluation={evaluation}
-              plan={plan}
-              guests={fixture.guests}
+              plan={displayPlan}
+              guests={displayGuests}
               tables={fixture.tables}
-              families={fixture.families}
+              families={families}
               selectedGuest={selectedGuest}
               selectedTable={selectedTable}
               onOpenMoveModal={(gid) => setMoveModalGuestId(gid)}
@@ -1023,6 +1609,7 @@ export function HallPage() {
                   label: isDemoMode ? 'Exit Demo Mode' : 'Switch to Demo Mode',
                   onClick: toggleDemoMode,
                 },
+                { label: 'Add Late RSVP Guest', onClick: () => setLateRsvpOpen(true) },
                 { label: 'Reset Sample Wedding', onClick: handleResetDemo },
                 {
                   label: 'Hall Settings & Schedule',
@@ -1041,8 +1628,8 @@ export function HallPage() {
       <MoveGuestModal
         open={Boolean(moveModalGuest)}
         guest={moveModalGuest}
-        plan={plan}
-        guests={fixture.guests}
+        plan={displayPlan}
+        guests={displayGuests}
         tables={fixture.tables}
         zones={fixture.zones}
         evaluation={evaluation}
@@ -1050,6 +1637,62 @@ export function HallPage() {
         onClose={() => setMoveModalGuestId(null)}
         onConfirmMove={handleManualSeatMove}
         onUnseatGuest={handleUnseatGuest}
+      />
+
+      <LateRsvpModal
+        open={lateRsvpOpen}
+        onClose={() => setLateRsvpOpen(false)}
+        phase={lateRsvpPhase}
+        currentPlan={plan}
+        persistedVersion={persistedWedding?.activePlanVersion ?? plan.version}
+        persistedRevision={persistedWedding?.revision ?? 0}
+        guests={guests}
+        tables={fixture.tables}
+        zones={fixture.zones}
+        families={families}
+        atHour={atHour}
+        isApiConfigured={apiClient.isConfigured}
+        executionId={lateRsvpExecutionId}
+        currentStep={lateRsvpStep}
+        options={repairOptions}
+        strategyAudit={repairAudit}
+        selectedOptionId={selectedRepairOptionId}
+        previewOptionId={previewRepairOption?.optionId ?? null}
+        failure={lateRsvpFailure}
+        onSubmitRepair={(newGuest) => {
+          void handleSubmitLateRsvp(newGuest);
+        }}
+        onSelectOption={(optionId) => setSelectedRepairOptionId(optionId)}
+        onPreviewOption={(option) => {
+          setPreviewRepairOption(option);
+          setSelectedRepairOptionId(option.optionId);
+          setLateRsvpOpen(false);
+          const targetSeat = option.movedGuests.find(
+            (m) => m.fromTableId === null,
+          );
+          if (targetSeat) {
+            setSelectedTableId(targetSeat.toTableId);
+            setSelectedGuestId(targetSeat.guestId);
+          }
+          setLiveAnnouncement(
+            `Previewing ${option.label} on the Hall canvas. Original Plan v${plan.version} is unchanged until you confirm.`,
+          );
+        }}
+        onConfirmCommit={(option) => {
+          void handleCommitRepairOption(option);
+        }}
+        onRefreshStalePlan={() => {
+          void handleRefreshStalePlan();
+        }}
+        onResetFlow={handleResetLateRsvpFlow}
+      />
+
+      <PlanVersionModal
+        open={versionHistoryOpen}
+        onClose={() => setVersionHistoryOpen(false)}
+        weddingId={persistedWedding?.weddingId ?? null}
+        latestVersion={persistedWedding?.activePlanVersion ?? 0}
+        onInspectVersionLocally={handleInspectHistoricalVersion}
       />
 
       <HallSettingsModal

@@ -2,7 +2,10 @@ import { appEnv, type AppEnvironment } from '../config/env';
 import type {
   Guest,
   HallZone,
+  LateRsvpCommitMode,
   PersistedPlanRecord,
+  RepairStrategyAuditEntry,
+  RepairStrategyKind,
   SeatingTable,
   WeddingRecord,
   WorkflowExecutionRecord,
@@ -68,7 +71,12 @@ export interface WorkflowStartResponse {
   readonly executionId: string;
   readonly executionArn?: string;
   readonly workflowType: 'AUTO_SEAT' | 'LATE_RSVP';
-  readonly status: 'RUNNING' | 'SUCCEEDED' | 'FAILED' | 'CONFLICT';
+  readonly status:
+    | 'RUNNING'
+    | 'AWAITING_SELECTION'
+    | 'SUCCEEDED'
+    | 'FAILED'
+    | 'CONFLICT';
   readonly resultPlanVersion?: number;
   readonly idempotentReplay?: boolean;
 }
@@ -79,6 +87,16 @@ export interface ExecutionStatusResponse extends WorkflowExecutionRecord {
   readonly diff?: PersistedPlanRecord['diff'];
   readonly existingMovedCount?: number;
   readonly options?: PersistedPlanRecord['options'];
+  readonly strategyAudit?: readonly RepairStrategyAuditEntry[];
+}
+
+export interface CommitRepairResponse {
+  readonly committed: boolean;
+  readonly executionId: string;
+  readonly optionId: string;
+  readonly strategy?: RepairStrategyKind;
+  readonly planVersion: number;
+  readonly idempotentReplay?: boolean;
 }
 
 export interface ApiClient {
@@ -109,9 +127,20 @@ export interface ApiClient {
       removeGuestIds?: readonly string[];
       seed: number;
       atHour?: number;
+      commitMode?: LateRsvpCommitMode;
     },
     idempotencyKey: string,
   ): Promise<WorkflowStartResponse>;
+  commitRepairOption(
+    weddingId: string,
+    executionId: string,
+    payload: {
+      optionId: string;
+      expectedBaseVersion: number;
+      expectedWeddingRevision: number;
+    },
+    idempotencyKey: string,
+  ): Promise<CommitRepairResponse>;
   getExecution(
     weddingId: string,
     executionId: string,
@@ -301,6 +330,16 @@ export function createApiClient(
     startLateRsvp: (weddingId, payload, idempotencyKey) =>
       rawRequest<WorkflowStartResponse>(
         `/weddings/${encodeURIComponent(weddingId)}/late-rsvp`,
+        {
+          method: 'POST',
+          body: payload,
+          headers: { 'Idempotency-Key': idempotencyKey },
+          auth: true,
+        },
+      ),
+    commitRepairOption: (weddingId, executionId, payload, idempotencyKey) =>
+      rawRequest<CommitRepairResponse>(
+        `/weddings/${encodeURIComponent(weddingId)}/executions/${encodeURIComponent(executionId)}/commit`,
         {
           method: 'POST',
           body: payload,

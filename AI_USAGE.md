@@ -50,3 +50,13 @@ This file records AI tools used during the development of ShaadiSim, per Winter 
   - Wiring real AWS Auto-seat workflow execution (session auth, wedding persistence, Step Functions dispatch/polling, DynamoDB plan reload) in `src/routes/HallPage.tsx`.
   - Writing and executing live AWS end-to-end acceptance tests (`backend/scripts/e2e-live-aws.mjs`) against the deployed `shaadisim-backend-prod` stack in `ap-south-1` and configuring `VITE_API_BASE_URL` on AWS Amplify Hosting (`https://shaadisim.amplify.app`).
 - **Verification:** Verified live in `ap-south-1` across all 11 deployed Lambdas, both Step Functions Standard workflows (confirming 3 parallel `MapIterationStarted` branches in Step Functions execution history), DynamoDB persistence/OCC, CloudWatch structured logs, API Gateway CORS/401/403/409, and live Amplify frontend bundle verification.
+
+## 2026-12-20 — Stage 5: Late RSVP Repair Complete Implementation & AWS Integration
+
+- **Tool:** Google Antigravity (Gemini)
+- **Used for:**
+  - Extending `shared/solver/repair.ts` and `shared/domain/types.ts` with transparent `strategyAudit[]` reporting and capping Strategy B (`minimal_swap`) optional improving swaps at 1 so `direct_insertion`, `minimal_swap`, and `local_reshuffle` remain strictly distinct strategies.
+  - Extending the deployed AWS backend (`late-rsvp.asl.json`, `wf-repair-rsvp.ts`, `wf-persist-result.ts`, `api-workflows.ts`, `api-plans.ts`, `dynamodb.ts`, `validation.ts`, `template.yaml`) with `commitMode: 'preview'` (`AWAITING_SELECTION`) and `POST /weddings/{weddingId}/executions/{executionId}/commit` with OCC, `Idempotency-Key`, and independent `evaluatePlan` re-validation (0 new Lambdas added).
+  - Building the complete Stage 5 frontend Late RSVP workflow (`LateRsvpModal.tsx`, `LateRsvpModal.css`, `PlanVersionModal.tsx`, `HallPage.tsx` non-destructive preview banner & dock integration, and `src/api/client.ts` commit method).
+  - Writing unit, integration, component, 400-guest repair benchmark (`src/test/late-rsvp.test.tsx`), backend handler tests (`backend/test/handlers.test.ts`), and the 12-point live AWS E2E verification suite (`backend/scripts/e2e-stage5-live-aws.mjs`).
+- **Verification:** Verified locally with `npm run typecheck`, `npm run lint`, `npm run build`, `npm run test` (12 test files, 81/81 tests passing), backend `typecheck` & `test` (7/7 passing), and verified live in AWS `ap-south-1` (`shaadisim-backend-prod`, `ShaadiSim-prod-LateRsvp` execution history, CloudWatch structured JSON logs, immutable Plan v1/v2 verification, and Amplify production deployment).

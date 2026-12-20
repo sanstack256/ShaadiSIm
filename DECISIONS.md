@@ -54,3 +54,13 @@
     - Each branch writes its candidate plan to an isolated seed-scoped staging item (`CANDIDATE#<executionId>#<seed>`) in DynamoDB to stay well below the 256 KiB Step Functions payload cap; `WfEvaluatePlanFunction` deterministically ranks all parallel candidates using the Stage 3 tie-breaking rule, independently validates the winner, and promotes it for atomic `TransactWriteItems` commit.
 17. **Real AWS Auto-seat UI states in `HallPage.tsx` (zero mocked responses):**
     - Connected the bottom dock Auto-seat action directly to `apiClient` (`ensureSession` → `saveWedding` → `startAutoSeat` with `Idempotency-Key` → live polling `getExecution` → reload persisted plan via `getLatestPlan`), displaying real `submitting` / `running` / `succeeded` / `failed` states and preventing duplicate submissions while in-flight. Remains honestly disabled when `VITE_API_BASE_URL` is unset.
+
+## Stage 5: Late RSVP Preview, Explicit Option Selection & Immutable Plan Versioning (2026-12-20)
+
+18. **Preview-then-Commit contract (`commitMode: 'preview'` + `POST .../executions/{executionId}/commit`) with zero extra Lambda functions:**
+    - Added `IsCommitModePreview` Choice state to `late-rsvp.asl.json` so Late RSVP preview executions stage ranked `options[]` + `strategyAudit[]` and transition to `AWAITING_SELECTION` without mutating the active plan version in DynamoDB.
+    - Mounted `POST /weddings/{weddingId}/executions/{executionId}/commit` on existing `ApiPlansFunction` (keeping total Lambda inventory at 11), enforcing JWT owner isolation, `Idempotency-Key` replay safety, independent `evaluatePlan` re-check, OCC (`expectedBaseVersion` + `expectedWeddingRevision`), and atomic immutable `PLAN#v{N+1}` creation.
+19. **Non-destructive canvas preview overlay in `HallPage.tsx`:**
+    - Previewing a repair alternative overlays `previewRepairOption.plan` onto `displayPlan`/`displayGuests` with a clear `Preview Only · Unsaved` banner and highlighted changed tables while leaving `history.present` and persisted DynamoDB `PLAN#v{N}` completely untouched until the planner explicitly clicks `Confirm & Commit`.
+20. **Strict strategy separation & transparent `strategyAudit`:**
+    - Capped Strategy B (`minimal_swap`) optional improving swaps at 1 so multi-guest family consolidation cleanly remains Strategy C (`local_reshuffle`), and exposed `strategyAudit[]` (`produced | deduplicated_equivalent | infeasible`) across solver, Lambda, API, and UI so equivalent strategies are transparently explained instead of fabricated.

@@ -1,0 +1,46 @@
+body:has([data-surface="app"])::before,
+[data-surface="app"]::before { display: none; }
+[data-surface="app"] {
+  min-height: 100vh;
+  background: var(--app-bg);
+  font: 400 var(--app-t-body) var(--font-ui);
+  color: var(--text-primary);
+}
+[data-surface="app"] h1 { font: 700 var(--app-t-title) var(--font-display); }
+[data-surface="app"] :is(h2,h3,h4) { font: 600 var(--app-t-panel) var(--font-ui); letter-spacing: 0; }
+[data-surface="app"] .btn {
+  min-height: 40px;
+  padding-inline: 16px;
+  border-radius: var(--app-r-md);
+  font: 600 var(--app-t-body) var(--font-ui);
+  box-shadow: none;
+  transition: color 150ms var(--app-ease), background-color 150ms var(--app-ease), border-color 150ms var(--app-ease), transform 150ms var(--app-ease);
+}
+[data-surface="app"] .btn--sm { min-height: 32px; padding-inline: 12px; }
+[data-surface="app"] .btn--primary { color: white; background: var(--coral-700); border-color: transparent; }
+[data-surface="app"] .btn--primary:hover:not(:disabled) { color: white; background: color-mix(in srgb, var(--coral-700) 94%, black); box-shadow: none; }
+[data-surface="app"] .btn--secondary { background: var(--app-panel); border-color: var(--app-line-strong); color: var(--text-primary); }
+[data-surface="app"] .btn--ghost { background: transparent; border-color: transparent; color: inherit; }
+[data-surface="app"] .btn--danger { background: var(--app-panel); border: 1px solid var(--st-bad-line); color: var(--st-bad); }
+[data-surface="app"] :is(.btn--secondary,.btn--ghost):hover:not(:disabled) { background: var(--app-panel-2); box-shadow: none; }
+[data-surface="app"] .btn:hover:not(:disabled) { transform: none; }
+[data-surface="app"] .btn:active:not(:disabled) { transform: translateY(1px); }
+[data-surface="app"] :focus-visible { outline: 2px solid var(--frost-700); outline-offset: 2px; }
+[data-surface="app"] .card { color: inherit; background: var(--app-panel); border: 1px solid var(--app-line); border-radius: var(--app-r-lg); box-shadow: none; }
+[data-surface="app"] .status-chip {
+  --chip-fg: var(--st-info); --chip-bg: var(--st-info-bg); --chip-line: var(--st-info-line);
+  min-height: 24px; padding: 0 8px; border-radius: var(--app-r-sm);
+  background: var(--chip-bg); color: var(--chip-fg); border: 1px solid var(--chip-line);
+  font: 600 var(--app-t-caption) var(--font-ui); box-shadow: none;
+}
+[data-surface="app"] .status-chip svg { width: 14px; height: 14px; flex: none; }
+[data-surface="app"] .status-chip--valid { --chip-fg: var(--st-ok); --chip-bg: var(--st-ok-bg); --chip-line: var(--st-ok-line); }
+[data-surface="app"] .status-chip--warm { --chip-fg: var(--st-warn); --chip-bg: var(--st-warn-bg); --chip-line: var(--st-warn-line); }
+[data-surface="app"] .status-chip--violation { --chip-fg: var(--st-bad); --chip-bg: var(--st-bad-bg); --chip-line: var(--st-bad-line); background-image: none; }
+[data-surface="app"] .tooltip-bubble { max-width: 240px; padding: 12px; border-radius: var(--app-r-md); font: 400 var(--app-t-body) var(--font-ui); box-shadow: var(--app-float-shadow); }
+@media (pointer: coarse) {
+  [data-surface="app"] :is(.btn,.btn--sm) { min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-surface="app"] *, [data-surface="app"] *::before, [data-surface="app"] *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }
+}

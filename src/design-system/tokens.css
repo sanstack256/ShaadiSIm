@@ -171,3 +171,45 @@
   --stagger-word: 60ms;
   --stagger-card: 90ms;
 }
+
+[data-surface="app"] {
+  --app-bg: #f7f3ea;
+  --app-panel: #ffffff;
+  --app-panel-2: #fbf8f2;
+  --app-line: rgba(43, 26, 28, 0.10);
+  --app-line-strong: rgba(43, 26, 28, 0.18);
+  --st-ok: #1f7a5c;
+  --st-ok-bg: #e6f4ee;
+  --st-ok-line: #b7dccb;
+  --st-warn: #9a5b00;
+  --st-warn-bg: #fff3dc;
+  --st-warn-line: #f0d29a;
+  --st-bad: #a8363b;
+  --st-bad-bg: #fdeaea;
+  --st-bad-line: #f1b9bb;
+  --st-info: #066a70;
+  --st-info-bg: #e3f6f6;
+  --st-info-line: #a8dede;
+  --app-r-sm: 8px;
+  --app-r-md: 12px;
+  --app-r-lg: 16px;
+  --app-t-title: 24px/32px;
+  --app-t-panel: 16px/24px;
+  --app-t-body: 14px/20px;
+  --app-t-caption: 12px/16px;
+  --app-nav-h: 56px;
+  --app-pad: 24px;
+  --app-gap: 16px;
+  --app-col-left: 300px;
+  --app-col-right: 340px;
+  --app-float-shadow: 0 8px 24px rgba(43,26,28,.12);
+  --app-ease: cubic-bezier(.22,1,.36,1);
+  --t-micro: 12px;
+  --t-small: 14px;
+  --t-body: 14px;
+  --t-h3: 16px;
+  --r-input: var(--app-r-sm);
+  --r-button: var(--app-r-md);
+  --r-card: var(--app-r-md);
+  --r-panel: var(--app-r-lg);
+}

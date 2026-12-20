@@ -368,7 +368,7 @@ export function SimulatorPage() {
   }, [simulation, baseline, viewStage, activeRepairOption]);
 
   return (
-    <div className="simulator-shell" data-theme="night">
+    <div className="simulator-shell" data-theme="night" data-surface="app">
       <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
         {liveStatus}
       </div>

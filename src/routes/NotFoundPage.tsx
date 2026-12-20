@@ -6,7 +6,7 @@ export function NotFoundPage() {
   const navigate = useNavigate();
 
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
+    <div data-surface="app" style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
       <AppNav activeStage="story" />
       <main className="container" style={{ flex: 1 }}>
         <ErrorState

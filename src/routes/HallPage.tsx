@@ -1199,7 +1199,7 @@ export function HallPage() {
   }, [rules, feedback.expression]);
 
   return (
-    <div className="hall-page">
+    <div className="hall-page" data-surface="app">
       {/* Screen-reader live region for seating changes & constraint alerts */}
       <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
         {liveAnnouncement}

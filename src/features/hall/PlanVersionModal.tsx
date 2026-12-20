@@ -85,7 +85,7 @@ export function PlanVersionModal({
   };
 
   return (
-    <Modal
+    <Modal appSize="wide"
       open={open}
       onClose={onClose}
       title="Persisted Plan Version History"

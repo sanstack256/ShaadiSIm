@@ -1,4 +1,3 @@
-import { Clock } from 'lucide-react';
 import type { EvaluationResult, HallZone, SeatingPlan } from '../../domain/types';
 import { getZoneStrengthAtHour } from '../../../shared/solver';
 import { CharacterFigure } from '../../characters';
@@ -81,10 +80,6 @@ export function WarmthTimeline({
 
       <div className="warmth-timeline__controls">
         <div className="warmth-timeline__header">
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            <Clock size={14} aria-hidden="true" />
-            <span>Evening schedule: {formatWeddingHour(atHour)}</span>
-          </span>
           <span style={{ fontSize: 'var(--t-micro)', color: 'var(--text-secondary)' }}>
             Model index (not °C):{' '}
             {heaterPct !== null ? `Heaters ${heaterPct}%` : 'Heaters n/a'} ·{' '}

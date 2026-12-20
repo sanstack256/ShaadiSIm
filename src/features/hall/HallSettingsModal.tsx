@@ -25,7 +25,7 @@ export function HallSettingsModal({
   onResetDemo,
 }: HallSettingsModalProps) {
   return (
-    <Modal
+    <Modal appSize="standard"
       open={open}
       onClose={onClose}
       title="Hall Settings & Venue Configuration"

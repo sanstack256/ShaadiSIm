@@ -4,6 +4,7 @@ import { Button, Modal, StatusChip } from '../../components';
 
 export interface ArchitectureModalProps {
   readonly open: boolean;
+  readonly appSurface?: boolean;
   readonly onClose: () => void;
 }
 
@@ -45,9 +46,9 @@ const AWS_RESPONSIBILITIES = [
   },
 ] as const;
 
-export function ArchitectureModal({ open, onClose }: ArchitectureModalProps) {
+export function ArchitectureModal({ open, onClose, appSurface }: ArchitectureModalProps) {
   return (
-    <Modal
+    <Modal appSize={appSurface ? "standard" : undefined}
       open={open}
       onClose={onClose}
       title="ShaadiSim AWS Architecture"

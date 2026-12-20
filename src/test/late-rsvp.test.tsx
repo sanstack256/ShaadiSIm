@@ -866,10 +866,9 @@ describe('Stage 5 Component: Hall Late RSVP entry, comparison, preview & commit'
     // Authoritative Plan v2 is reflected in the Hall & History button is enabled
     await waitFor(() => {
       expect(screen.getByText('Plan v2')).toBeInTheDocument();
-      expect(
-        screen.getByRole('button', { name: /History \(v2\)/i }),
-      ).toBeInTheDocument();
     });
+    fireEvent.click(screen.getByRole('button', { name: 'Open navigation menu' }));
+    expect(screen.getByRole('button', { name: /History \(v2\)/i })).toBeInTheDocument();
   });
 
   it('surfaces STALE_REVISION conflict cleanly with Reload Latest Plan recovery action', async () => {

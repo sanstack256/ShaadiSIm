@@ -5,6 +5,11 @@ import {
   ChevronRight,
   GripVertical,
   Search,
+  Flame,
+  Accessibility,
+  Clock,
+  Swords,
+  Check,
 } from 'lucide-react';
 import type { Guest, SeatingPlan } from '../../domain/types';
 import { isElder, needsWheelchair } from '../../../shared/solver';
@@ -157,8 +162,86 @@ export function GuestPanel({
     selectedFamilyId !== 'all' ||
     activeFilters.size > 0;
 
+  const waiting = filteredGroupedFamilies.flatMap((group) => group.members.filter((guest) => !plan.seats[guest.id]));
+
+  const renderGuest = (guest: Guest) => {
+      const seat = plan.seats[guest.id];
+      const isSelected = guest.id === selectedGuestId;
+      const isRelated = relatedGuestIds.has(guest.id);
+
+      return (
+        <li
+          key={guest.id}
+          draggable
+          data-guest-row={guest.id}
+          onDragStart={(event) => {
+            event.dataTransfer.setData('text/plain', guest.id);
+            event.dataTransfer.effectAllowed = 'move';
+            onDragStartGuest(guest.id);
+          }}
+          onDragEnd={() => onDragEndGuest()}
+          className={cn(
+            'guest-row',
+            isSelected && 'guest-row--selected',
+            isRelated && 'guest-row--related',
+          )}
+        >
+          <span className="guest-row__avatar" aria-hidden="true">
+            {guest.name.split(/\s+/).slice(0, 2).map((part) => part[0]).join('')}
+          </span>
+
+          <button
+            type="button"
+            className="guest-row__select-btn"
+            onClick={() => onSelectGuest(guest.id)}
+            aria-pressed={isSelected}
+          >
+            <span className="guest-row__name">
+              <span>{guest.name}</span>
+            </span>
+            <span className="guest-row__meta">
+              <span className="guest-row__tag">
+                {seat ? `${seat.tableId} · S${seat.seat}` : 'Unseated'}
+              </span>
+              {isElder(guest) && (
+                <span className="guest-row__tag guest-row__tag--elder" title="Elder">
+                  <Flame size={16} aria-hidden="true" /><span className="sr-only">Elder</span>
+                </span>
+              )}
+              {needsWheelchair(guest) && (
+                <span className="guest-row__tag guest-row__tag--wc" title="Wheelchair">
+                  <Accessibility size={16} aria-hidden="true" /><span className="sr-only">Wheelchair</span>
+                </span>
+              )}
+              {guest.rsvp === 'late' && (
+                <span className="guest-row__tag guest-row__tag--late" title="Late RSVP">
+                  <Clock size={16} aria-hidden="true" /><span className="sr-only">Late RSVP</span>
+                </span>
+              )}
+              {guest.keepApart.length > 0 && (
+                <span className="guest-row__tag guest-row__tag--feud" title="Keep apart">
+                  <Swords size={16} aria-hidden="true" /><span className="sr-only">Keep apart</span>
+                </span>
+              )}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            className="guest-row__move-btn"
+            aria-label={`Move ${guest.name} to a table`}
+            onClick={() => onOpenMoveModal(guest.id)}
+          >
+            <ArrowRightLeft size={14} aria-hidden="true" />
+          </button>
+          <GripVertical size={16} className="guest-row__handle" aria-hidden="true" />
+        </li>
+      );
+  };
+
   return (
     <div className="guest-panel">
+      <h2>Guests</h2>
       {/* Search by guest name */}
       <div className="guest-panel__search">
         <Search size={15} className="guest-panel__search-icon" aria-hidden="true" />
@@ -205,11 +288,12 @@ export function GuestPanel({
               className={cn(
                 'guest-panel__filter-btn',
                 active && 'guest-panel__filter-btn--active',
+                item.key === 'unseated' && filterCounts.unseated > 0 && 'guest-panel__filter-btn--waiting',
               )}
               aria-pressed={active}
               onClick={() => toggleFilter(item.key)}
             >
-              {item.label}
+              {active && <Check size={14} aria-hidden="true" />}{item.label}
             </button>
           );
         })}
@@ -217,6 +301,10 @@ export function GuestPanel({
 
       {/* Family accordion list */}
       <div className="guest-panel__families" role="region" aria-label="Guest families">
+        {waiting.length > 0 && <section className="guest-waiting">
+          <h3>Waiting for a seat ({waiting.length})</h3>
+          <ul className="guest-family__list">{waiting.map(renderGuest)}</ul>
+        </section>}
         {filteredGroupedFamilies.length === 0 ? (
           <div
             style={{
@@ -257,7 +345,7 @@ export function GuestPanel({
             )}
           </div>
         ) : (
-          filteredGroupedFamilies.map((group) => {
+          filteredGroupedFamilies.filter((group) => group.members.some((guest) => plan.seats[guest.id])).map((group) => {
             const expanded = isFiltering || expandedFamilies.has(group.meta.id);
             return (
               <section key={group.meta.id} className="guest-family">
@@ -277,87 +365,15 @@ export function GuestPanel({
                     <span>{group.meta.name}</span>
                   </span>
                   <span className="guest-family__count tabular-nums">
-                    {group.totalSeated}/{group.totalMembers} seated
+                    {group.totalMembers} guests
+                    <span className="guest-family__dot" data-waiting={group.totalSeated < group.totalMembers}
+                      title={`${group.totalSeated} of ${group.totalMembers} seated`} />
                   </span>
                 </button>
 
                 {expanded && (
                   <ul className="guest-family__list">
-                    {group.members.map((guest) => {
-                      const seat = plan.seats[guest.id];
-                      const isSelected = guest.id === selectedGuestId;
-                      const isRelated = relatedGuestIds.has(guest.id);
-
-                      return (
-                        <li
-                          key={guest.id}
-                          draggable
-                          data-guest-row={guest.id}
-                          onDragStart={(event) => {
-                            event.dataTransfer.setData('text/plain', guest.id);
-                            event.dataTransfer.effectAllowed = 'move';
-                            onDragStartGuest(guest.id);
-                          }}
-                          onDragEnd={() => onDragEndGuest()}
-                          className={cn(
-                            'guest-row',
-                            isSelected && 'guest-row--selected',
-                            isRelated && 'guest-row--related',
-                          )}
-                        >
-                          <GripVertical
-                            size={14}
-                            aria-hidden="true"
-                            style={{ color: 'var(--text-secondary)', flexShrink: 0 }}
-                          />
-
-                          <button
-                            type="button"
-                            className="guest-row__select-btn"
-                            onClick={() => onSelectGuest(guest.id)}
-                            aria-pressed={isSelected}
-                          >
-                            <span className="guest-row__name">
-                              <span>{guest.name}</span>
-                            </span>
-                            <span className="guest-row__meta">
-                              <span className="guest-row__tag">
-                                {seat ? `${seat.tableId} · S${seat.seat}` : 'Unseated'}
-                              </span>
-                              {isElder(guest) && (
-                                <span className="guest-row__tag guest-row__tag--elder">
-                                  Elder
-                                </span>
-                              )}
-                              {needsWheelchair(guest) && (
-                                <span className="guest-row__tag guest-row__tag--wc">
-                                  Wheelchair
-                                </span>
-                              )}
-                              {guest.rsvp === 'late' && (
-                                <span className="guest-row__tag guest-row__tag--late">
-                                  Late
-                                </span>
-                              )}
-                              {guest.keepApart.length > 0 && (
-                                <span className="guest-row__tag guest-row__tag--feud">
-                                  Keep apart
-                                </span>
-                              )}
-                            </span>
-                          </button>
-
-                          <button
-                            type="button"
-                            className="guest-row__move-btn"
-                            aria-label={`Move ${guest.name} to a table`}
-                            onClick={() => onOpenMoveModal(guest.id)}
-                          >
-                            <ArrowRightLeft size={14} aria-hidden="true" />
-                          </button>
-                        </li>
-                      );
-                    })}
+                    {group.members.filter((guest) => plan.seats[guest.id]).map(renderGuest)}
                   </ul>
                 )}
               </section>

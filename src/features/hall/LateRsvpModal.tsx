@@ -309,7 +309,7 @@ export function LateRsvpModal({
     phase === 'submitting' || phase === 'running' || phase === 'committing';
 
   return (
-    <Modal
+    <Modal appSize="wide"
       open={open}
       onClose={onClose}
       title="Late RSVP Minimal-Move Repair"
@@ -418,6 +418,12 @@ export function LateRsvpModal({
       }
     >
       <div className="late-rsvp">
+        <ol className="late-rsvp__stepper" aria-label="Late RSVP progress">
+          {['Guest details', 'Compare repairs', 'Confirm'].map((label, index) => {
+            const step = phase === 'committing' ? 2 : phase === 'comparing' || isBusy ? 1 : 0;
+            return <li key={label} aria-current={step === index ? 'step' : undefined}>{index + 1}. {label}</li>;
+          })}
+        </ol>
         {/* Character-guided contextual banner */}
         <div className="late-rsvp__header-strip">
           <CharacterFigure
@@ -684,7 +690,7 @@ export function LateRsvpModal({
               </div>
             )}
 
-            {options.map((opt) => {
+            {options.map((opt, index) => {
               const isSelected = selectedOption?.optionId === opt.optionId;
               const isPreviewing = previewOptionId === opt.optionId;
               const affectedTables = affectedTableIdsForOption(opt);
@@ -700,6 +706,7 @@ export function LateRsvpModal({
                     <div>
                       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
                         <strong>{opt.label}</strong>
+                        {index === 0 && <StatusChip variant="info" label="Recommended" />}
                         <StatusChip variant="info" label={strategyLabel(opt.strategy)} />
                         {isPreviewing && (
                           <StatusChip variant="warm" label="Previewing on Canvas" />
@@ -720,6 +727,7 @@ export function LateRsvpModal({
                       variant={opt.existingMovedCount === 0 ? 'valid' : 'warm'}
                       label={`${opt.existingMovedCount} existing guest${opt.existingMovedCount === 1 ? '' : 's'} moved`}
                     />
+                    <details className="late-rsvp__extra"><summary>Details</summary>
                     <StatusChip
                       variant="info"
                       label={`${affectedTables.length} table${affectedTables.length === 1 ? '' : 's'} affected (${affectedTables.join(', ')})`}
@@ -736,6 +744,7 @@ export function LateRsvpModal({
                       variant="valid"
                       label="0 hard violations"
                     />
+                    </details>
                   </div>
 
                   {/* Before / After Move Records */}
@@ -781,7 +790,7 @@ export function LateRsvpModal({
                       {isPreviewing ? 'Inspecting on Hall' : 'Preview on Hall Canvas'}
                     </Button>
                     <Button
-                      variant={isSelected ? 'primary' : 'secondary'}
+                      variant="secondary"
                       size="sm"
                       aria-pressed={isSelected}
                       onClick={() => onSelectOption(opt.optionId)}

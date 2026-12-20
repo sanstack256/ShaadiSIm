@@ -23,6 +23,7 @@ export interface HallTableNodeProps {
   readonly thermal?: TableThermalProfile;
   readonly violations: readonly ConstraintViolation[];
   readonly selected: boolean;
+  readonly pulseKey?: number;
   readonly highlighted: boolean;
   readonly selectedGuestId: string | null;
   readonly relatedGuestIds: ReadonlySet<string>;
@@ -100,6 +101,7 @@ export const HallTableNode = memo(function HallTableNode({
   thermal,
   violations,
   selected,
+  pulseKey,
   highlighted,
   selectedGuestId,
   relatedGuestIds,
@@ -115,22 +117,9 @@ export const HallTableNode = memo(function HallTableNode({
   const isWarm = thermal?.isWarm ?? false;
   const isInDraught = thermal?.isInDraught ?? false;
 
-  const ringStroke = hasViolation
-    ? '#D3575B'
-    : dragStatus === 'compatible'
-      ? '#FF666D'
-      : dragStatus === 'incompatible'
-        ? '#D3575B'
-        : isInDraught
-          ? '#066A70'
-          : isWarm
-            ? '#FF666D'
-            : '#C7B8AE';
-
-  const fillFraction = Math.min(1, occupiedCount / Math.max(1, table.capacity));
-  const arcRadius = 28;
-  const arcCircumference = 2 * Math.PI * arcRadius;
-  const arcDashOffset = arcCircumference * (1 - fillFraction);
+  const ringStroke = hasViolation ? 'var(--st-bad)'
+    : occupiedCount === 0 ? 'var(--app-line-strong)'
+      : occupiedCount < table.capacity ? 'var(--st-warn)' : 'var(--st-ok)';
 
   const warmthLabel = isInDraught
     ? `Draught zone (${thermal?.draughtScore ?? 0}/100)`
@@ -188,7 +177,7 @@ export const HallTableNode = memo(function HallTableNode({
           r={TABLE_RADIUS + (isDragOver ? 13 : 9)}
           fill={
             dragStatus === 'compatible'
-              ? 'rgba(255, 102, 109, 0.22)'
+              ? 'none'
               : dragStatus === 'incompatible'
                 ? 'url(#violationHatch)'
                 : selected
@@ -198,51 +187,34 @@ export const HallTableNode = memo(function HallTableNode({
           stroke={
             dragStatus === 'incompatible'
               ? '#D3575B'
-              : selected || dragStatus === 'compatible'
-                ? '#FF666D'
+              : dragStatus === 'compatible'
+                ? 'var(--st-info)'
+                : selected ? 'var(--coral-700)'
                 : '#066A70'
           }
           strokeWidth={isDragOver ? 3.5 : 2.5}
-          strokeDasharray={dragStatus === 'incompatible' ? '6 4' : undefined}
+          strokeDasharray={dragStatus !== 'none' ? '6 4' : undefined}
+          vectorEffect="non-scaling-stroke"
         />
       )}
 
-      {/* Main table disc */}
+      {pulseKey !== undefined && <circle key={pulseKey} className="hall-table-pulse" aria-hidden="true"
+        r={TABLE_RADIUS + 8} fill="none" stroke="var(--st-info)" strokeWidth={2} vectorEffect="non-scaling-stroke" />}
+      <circle className="hall-table-hover-ring" r={TABLE_RADIUS + 5} fill="none"
+        stroke="rgba(43, 26, 28, .2)" strokeWidth={2} vectorEffect="non-scaling-stroke" />
       <circle
-        cx={0}
-        cy={0}
         r={TABLE_RADIUS}
-        fill={hasViolation ? 'url(#violationHatch)' : '#FFFDF8'}
-        stroke={ringStroke}
-        strokeWidth={selected ? 6.5 : 5}
-      />
-
-      {/* Inner occupancy meter arc */}
-      <circle
-        cx={0}
-        cy={0}
-        r={arcRadius}
-        fill="none"
-        stroke="rgba(43, 26, 28, 0.08)"
-        strokeWidth={4}
-      />
-      <circle
-        cx={0}
-        cy={0}
-        r={arcRadius}
-        fill="none"
-        stroke={hasViolation ? '#D3575B' : isInDraught ? '#066A70' : '#FF666D'}
-        strokeWidth={4}
-        strokeLinecap="round"
-        strokeDasharray={arcCircumference}
-        strokeDashoffset={arcDashOffset}
-        transform="rotate(-90)"
+        fill={hasViolation ? 'url(#violationHatch)' : 'var(--app-panel)'}
+        stroke={selected ? 'var(--coral-700)' : ringStroke}
+        strokeWidth={selected ? 3 : 2}
+        strokeDasharray={occupiedCount === 0 ? '4 3' : undefined}
+        vectorEffect="non-scaling-stroke"
       />
 
       {/* Table ID and occupancy */}
-      <text
+      <text className="hall-table-label"
         x={0}
-        y={-3}
+        y={-5}
         textAnchor="middle"
         fill="#2B1A1C"
         fontFamily="Inter, sans-serif"
@@ -251,9 +223,9 @@ export const HallTableNode = memo(function HallTableNode({
       >
         {table.id}
       </text>
-      <text
+      <text className="hall-table-occupancy"
         x={0}
-        y={13}
+        y="0.82em"
         textAnchor="middle"
         fill="#6B5558"
         fontFamily="Inter, sans-serif"
@@ -372,7 +344,7 @@ export const HallTableNode = memo(function HallTableNode({
               stroke={seatStroke}
               strokeWidth={isSelectedGuest ? 2.6 : elder || wc ? 2 : 1.2}
             />
-            <text
+            <text className="hall-seat-initials"
               x={sx}
               y={sy + 3}
               textAnchor="middle"

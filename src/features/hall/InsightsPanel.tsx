@@ -1,4 +1,4 @@
-import { ArrowRightLeft } from 'lucide-react';
+import { Accessibility, AlertTriangle, ArrowRightLeft, CheckCircle2, ChevronDown, Ellipsis, Flame, Grid2X2, Snowflake, Swords, Users, XCircle } from 'lucide-react';
 import type {
   CharacterExpression,
   EvaluationResult,
@@ -13,7 +13,7 @@ import {
   needsWheelchair,
 } from '../../../shared/solver';
 import type { FamilyMeta } from '../../fixtures/demoWedding';
-import { CharacterFigure, MeeraCoach, type MeeraCoachAction } from '../../characters';
+import { CharacterFigure, type MeeraCoachAction } from '../../characters';
 import {
   Button,
   ProgressBar,
@@ -41,7 +41,6 @@ export interface InsightsPanelProps {
   readonly selectedTable: SeatingTable | null;
   readonly onOpenMoveModal: (guestId: string) => void;
   readonly onSelectGuest: (guestId: string) => void;
-  readonly meeraExpression: CharacterExpression;
   readonly meeraMessage: string;
   readonly meeraMenuActions: readonly MeeraCoachAction[];
   readonly recentActionSucceeded: boolean;
@@ -62,7 +61,6 @@ export function InsightsPanel({
   selectedTable,
   onOpenMoveModal,
   onSelectGuest,
-  meeraExpression,
   meeraMessage,
   meeraMenuActions,
   recentActionSucceeded,
@@ -105,8 +103,30 @@ export function InsightsPanel({
     ? explainTableSuitability(inspectedTable.id, plan, evaluation, guests, tables)
     : null;
 
+  const hardRules = rules.filter((rule) => rule.kind === 'Hard rule');
+  const softRules = rules.filter((rule) => rule.kind !== 'Hard rule');
+  const passing = hardRules.filter((rule) => rule.status === 'pass').length;
+  const scoreTone = hardRules.some((rule) => rule.status === 'fail') ? 'bad' : evaluation.score < 80 ? 'warn' : 'ok';
+  const ruleIcons = {
+    capacity: Grid2X2, 'elders-warm': Snowflake, 'keep-apart': Swords,
+    'wheelchair-access': Accessibility, 'families-together': Users, 'warm-fairness': Flame,
+  };
+
   return (
     <div className="insights-panel">
+      <div className="insights-header">
+        <h2>Insights</h2>
+        <details className="insights-coach">
+          <summary aria-label="Meera help menu"><Ellipsis size={20} aria-hidden="true" /></summary>
+          <div className="insights-coach__menu">
+            <p className="font-note">{meeraMessage}</p>
+            {meeraMenuActions.map((action) => <Button key={action.label} variant="ghost" size="sm" onClick={(event) => {
+              event.currentTarget.closest('details')?.removeAttribute('open');
+              action.onClick();
+            }}>{action.label}</Button>)}
+          </div>
+        </details>
+      </div>
       <div className="insights-tabs" role="tablist" aria-label="Insights panels">
         {(['rules', 'score', 'why'] as const).map((tab) => (
           <button
@@ -135,47 +155,40 @@ export function InsightsPanel({
           aria-labelledby="insights-tab-rules"
           style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}
         >
-          <ul className="insights-rules">
-            {rules.map((rule) => {
-              const isSelected = activeRuleId === rule.id;
-              return (
-                <li key={rule.id}>
-                  <button
-                    type="button"
-                    className={cn(
-                      'insights-rule-btn',
-                      isSelected && 'insights-rule-btn--active',
-                    )}
-                    aria-pressed={isSelected}
-                    onClick={() => onSelectRule(rule)}
-                  >
-                    <div className="insights-rule-btn__top">
-                      <strong style={{ fontSize: 'var(--t-small)' }}>
-                        {rule.name}
-                      </strong>
-                      <StatusChip
-                        variant={
-                          rule.status === 'fail'
-                            ? 'violation'
-                            : rule.status === 'warn'
-                              ? 'cold'
-                              : 'valid'
-                        }
-                        label={
-                          rule.violatedCount > 0
-                            ? `${rule.violatedCount} issue${rule.violatedCount === 1 ? '' : 's'}`
-                            : `${rule.satisfiedCount}/${rule.totalCount}`
-                        }
-                      />
-                    </div>
-                    <span className="insights-rule-btn__summary">
-                      {rule.summary}
+          <div className="insights-rule-summary">
+            <div><strong>Hard rules</strong><span>{passing} of {hardRules.length} passing</span></div>
+            <div className="insights-rule-meter" aria-hidden="true">
+              {hardRules.map((rule) => <i key={rule.id} data-status={rule.status} />)}
+            </div>
+            <div><strong>Soft goals</strong><span>{softRules.filter((rule) => rule.status !== 'pass').length} to improve</span></div>
+          </div>
+          {[
+            { label: 'Must-haves', items: hardRules },
+            { label: 'Nice-to-haves', items: softRules },
+          ].map(({ label, items }) => <section key={label} className="insights-rule-section">
+            <h3>{label}</h3>
+            <ul className="insights-rules">
+              {[...items].sort((a, b) => ['fail', 'warn', 'pass'].indexOf(a.status) - ['fail', 'warn', 'pass'].indexOf(b.status)).map((rule) => {
+                const isSelected = activeRuleId === rule.id;
+                const Icon = rule.status === 'fail' ? XCircle : rule.status === 'warn' ? AlertTriangle : CheckCircle2;
+                const Category = ruleIcons[rule.id] ?? Users;
+                return <li key={rule.id}>
+                  <button type="button" className={cn('insights-rule-btn', isSelected && 'insights-rule-btn--active')}
+                    data-status={rule.status} aria-expanded={isSelected} aria-pressed={isSelected} onClick={() => onSelectRule(rule)}>
+                    <Icon className="insights-rule-status" size={20} aria-hidden="true" />
+                    <span className="insights-rule-btn__content">
+                      <strong><Category size={14} aria-hidden="true" />{rule.name}</strong>
+                      <span className="insights-rule-btn__summary">{rule.summary}</span>
                     </span>
+                    <StatusChip variant={rule.status === 'fail' ? 'violation' : rule.status === 'warn' ? 'warm' : 'valid'}
+                      icon={false} label={rule.violatedCount > 0
+                        ? `${rule.violatedCount} issue${rule.violatedCount === 1 ? '' : 's'}` : `${rule.satisfiedCount}/${rule.totalCount}`} />
+                    <ChevronDown size={14} aria-hidden="true" />
                   </button>
-                </li>
-              );
-            })}
-          </ul>
+                </li>;
+              })}
+            </ul>
+          </section>)}
 
           {/* Character state reaction strip driven strictly by evaluation */}
           <div className="insights-cast-strip" aria-label="Constraint character status">
@@ -186,7 +199,6 @@ export function InsightsPanel({
                 size="xs"
                 alt={`Kamla Dadi (${dadiExpr})`}
               />
-              <span>Warmth</span>
             </div>
             <div className="insights-cast-item">
               <CharacterFigure
@@ -195,7 +207,6 @@ export function InsightsPanel({
                 size="xs"
                 alt={`Balbir Uncle (${uncleExpr})`}
               />
-              <span>Keep-apart</span>
             </div>
             <div className="insights-cast-item">
               <CharacterFigure
@@ -204,8 +215,8 @@ export function InsightsPanel({
                 size="xs"
                 alt={`Farah (${farahExpr})`}
               />
-              <span>Access</span>
             </div>
+            <span>Rules guided by Dadi · Balbir uncle · Farah</span>
           </div>
         </div>
       )}
@@ -214,7 +225,7 @@ export function InsightsPanel({
       {activeTab === 'score' && (
         <div
           role="tabpanel"
-          id="insights-panel-score"
+          id="insights-panel-score" data-score-tone={scoreTone}
           aria-labelledby="insights-tab-score"
           style={{
             display: 'flex',
@@ -226,13 +237,14 @@ export function InsightsPanel({
           <ProgressRing
             value={evaluation.score}
             max={100}
-            size={132}
-            strokeWidth={11}
+            size={96}
+            strokeWidth={8}
             label="Overall seating quality score"
             displayText={`${evaluation.score}`}
             caption="/ 100"
           />
 
+          <p>Overall plan quality</p>
           <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
             <ProgressBar
               value={evaluation.subscores.warmth}
@@ -281,6 +293,7 @@ export function InsightsPanel({
           aria-labelledby="insights-tab-why"
           style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}
         >
+          <p>See why a guest is seated here or what makes a table suitable.</p>
           {selectedGuest && guestExplanation && (
             <div className="insights-why-box">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
@@ -322,7 +335,7 @@ export function InsightsPanel({
                 </span>
               </div>
               <ul className="insights-why-list">
-                {tableExplanation.evidence.map((line) => (
+                {tableExplanation.evidence.filter((line) => !line.startsWith('Violation')).map((line) => (
                   <li
                     key={line}
                     style={
@@ -340,6 +353,15 @@ export function InsightsPanel({
                   </li>
                 ))}
               </ul>
+
+              {tableExplanation.evidence.some((line) => line.startsWith('Violation')) && (
+                <details>
+                  <summary>Technical details</summary>
+                  <ul className="insights-why-list">
+                    {tableExplanation.evidence.filter((line) => line.startsWith('Violation')).map((line) => <li key={line}>{line}</li>)}
+                  </ul>
+                </details>
+              )}
 
               {inspectedTableOccupants.length > 0 && (
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 4 }}>
@@ -387,14 +409,6 @@ export function InsightsPanel({
         </div>
       )}
 
-      <div style={{ marginTop: 'auto' }}>
-        <MeeraCoach
-          variant="docked"
-          expression={meeraExpression}
-          message={meeraMessage}
-          menuActions={meeraMenuActions}
-        />
-      </div>
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { useMemo, useState, type DragEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import {
   Accessibility,
   Flame,
@@ -49,6 +49,8 @@ export interface HallOverlayFlags {
 }
 
 export interface HallFloorPlanProps {
+  readonly historyControls?: ReactNode;
+  readonly movedTableCue?: { id: string; sequence: number } | null;
   readonly tables: readonly SeatingTable[];
   readonly zones: readonly HallZone[];
   readonly guests: readonly Guest[];
@@ -71,6 +73,8 @@ export interface HallFloorPlanProps {
 }
 
 export function HallFloorPlan({
+  historyControls,
+  movedTableCue,
   tables,
   zones,
   guests,
@@ -94,6 +98,20 @@ export function HallFloorPlan({
   const [zoom, setZoom] = useState(1);
   const [hoveredTableId, setHoveredTableId] = useState<string | null>(null);
   const [dragOverTableId, setDragOverTableId] = useState<string | null>(null);
+
+  const canvasRef = useRef<SVGSVGElement>(null);
+  useEffect(() => {
+    const svg = canvasRef.current;
+    if (!svg || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (!entry) return;
+      const { width, height } = entry.contentRect;
+      const scale = Math.min(width / 1600, height / 1000) * zoom;
+      if (scale > 0) svg.style.setProperty('--map-text-unit', `${1 / scale}px`);
+    });
+    observer.observe(svg);
+    return () => observer.disconnect();
+  }, [viewMode, zoom]);
 
   const guestById = useMemo(
     () => new Map(guests.map((g) => [g.id, g])),
@@ -257,7 +275,7 @@ export function HallFloorPlan({
 
   return (
     <section
-      className="hall-floor"
+      className="hall-floor" data-overlay-density={Object.values(overlays).filter(Boolean).length > 2 ? "high" : "normal"}
       aria-label="Interactive wedding hall floor plan"
     >
       {/* Toolbar: 4 environmental overlays + View toggle + Zoom */}
@@ -267,6 +285,7 @@ export function HallFloorPlan({
           role="group"
           aria-label="Environmental overlays"
         >
+          <span className="hall-floor__toolbar-label">Show on map</span>
           <button
             type="button"
             className={cn(
@@ -322,6 +341,7 @@ export function HallFloorPlan({
 
         <div className="hall-floor__group">
           <div role="group" aria-label="Floor view mode" className="hall-floor__group">
+            <span className="hall-floor__toolbar-label">View</span>
             <button
               type="button"
               className={cn(
@@ -359,8 +379,7 @@ export function HallFloorPlan({
                 <Minus size={14} aria-hidden="true" />
               </button>
               <span
-                className="tabular-nums"
-                style={{ fontSize: 'var(--t-micro)', minWidth: 42, textAlign: 'center' }}
+                className="tabular-nums hall-floor__zoom-level"
               >
                 {Math.round(zoom * 100)}%
               </span>
@@ -382,6 +401,7 @@ export function HallFloorPlan({
               </button>
             </div>
           )}
+          <div className="hall-floor__history" role="group" aria-label="Seating history">{historyControls}</div>
         </div>
       </div>
 
@@ -399,7 +419,7 @@ export function HallFloorPlan({
             Dragging <strong>{draggingGuest.name}</strong>:{' '}
             {dragOverCompat
               ? dragOverCompat.reason
-              : 'Drop onto any coral-highlighted compatible table.'}
+              : 'Drop onto any teal-outlined compatible table.'}
           </span>
         </div>
       )}
@@ -417,32 +437,26 @@ export function HallFloorPlan({
         />
       ) : (
         <div className="hall-floor__viewport">
-          <svg
+          <svg ref={canvasRef}
             viewBox="0 0 1600 1000"
-            className="hall-floor__svg"
+            className="hall-floor__svg" data-show-initials={zoom >= 1.4}
             style={{ transform: `scale(${zoom})` }}
             role="img"
             aria-label={`Wedding hall floor plan with ${tables.length} tables and 400 seats`}
           >
             <defs>
               <radialGradient id="hallHeaterGrad" cx="50%" cy="50%" r="50%">
-                <stop offset="0%" stopColor="#FF666D" stopOpacity="0.42" />
+                <stop offset="0%" stopColor="#FF666D" stopOpacity="0.28" />
                 <stop offset="65%" stopColor="#FBBEBF" stopOpacity="0.2" />
                 <stop offset="100%" stopColor="#FBBEBF" stopOpacity="0" />
               </radialGradient>
               <pattern
                 id="hallTileGrid"
-                width="80"
-                height="80"
+                width="60"
+                height="60"
                 patternUnits="userSpaceOnUse"
               >
-                <path
-                  d="M 80 0 L 0 0 0 80"
-                  fill="none"
-                  stroke="#2B1A1C"
-                  strokeOpacity="0.05"
-                  strokeWidth="1"
-                />
+                <circle cx="1" cy="1" r="1.5" fill="var(--ink)" opacity=".06" />
               </pattern>
               <pattern
                 id="violationHatch"
@@ -464,7 +478,7 @@ export function HallFloorPlan({
               </pattern>
             </defs>
 
-            {/* Floor base grid */}
+            {/* Floor reference grid */}
             <rect width="1600" height="1000" fill="url(#hallTileGrid)" />
 
             {/* Mandap / stage at centre top */}
@@ -475,17 +489,16 @@ export function HallFloorPlan({
                 width={480}
                 height={120}
                 rx={24}
-                fill="#FBBEBF"
-                fillOpacity={0.72}
-                stroke="#A8363B"
-                strokeWidth={2}
+                fill="var(--app-panel-2)"
+                stroke="var(--app-line-strong)"
+                vectorEffect="non-scaling-stroke"
               />
               <text
                 x={800}
                 y={96}
                 textAnchor="middle"
                 fill="#2B1A1C"
-                fontFamily="Fraunces, Georgia, serif"
+                fontFamily="Inter, sans-serif"
                 fontSize="28"
                 fontWeight="700"
               >
@@ -527,7 +540,7 @@ export function HallFloorPlan({
                       : '#066A70'
                     : 'rgba(43, 26, 28, 0.14)'
                 }
-                strokeWidth={overlays.accessibility ? 2.5 : 1.5}
+                strokeWidth={overlays.accessibility ? 2 : 1}
                 strokeDasharray="10 8"
               />
               <text
@@ -552,7 +565,7 @@ export function HallFloorPlan({
                   const pt = heater.point;
                   if (!pt) return null;
                   const strength = getZoneStrengthAtHour(heater, atHour);
-                  const radius = (heater.radius ?? 260) * (0.75 + strength * 0.25);
+                  const radius = (heater.radius ?? 260) * (0.75 + strength * 0.25) * 0.8;
                   return (
                     <g key={heater.id}>
                       <circle
@@ -591,7 +604,6 @@ export function HallFloorPlan({
             {overlays.draught && (
               <g data-overlay="draught">
                 {draughtZones.map((zone) => {
-                  const strength = getZoneStrengthAtHour(zone, atHour);
                   if (!zone.polygon || zone.polygon.length < 3) return null;
                   const pointsStr = zone.polygon
                     .map((p) => `${p.x},${p.y}`)
@@ -600,9 +612,10 @@ export function HallFloorPlan({
                     <polygon
                       key={zone.id}
                       points={pointsStr}
-                      fill="#B5F5F4"
-                      fillOpacity={Math.min(0.65, 0.22 + strength * 0.35)}
-                      stroke="#066A70"
+                      fill="var(--st-info-bg)"
+                      fillOpacity={0.7}
+                      stroke="var(--st-info)"
+                      vectorEffect="non-scaling-stroke"
                       strokeWidth={2}
                       strokeDasharray="8 6"
                     />
@@ -653,15 +666,15 @@ export function HallFloorPlan({
                 width={150}
                 height={42}
                 rx={10}
-                fill="#B5F5F4"
-                stroke="#066A70"
+                fill="var(--app-panel-2)"
+                stroke="var(--app-line-strong)"
                 strokeWidth={2}
               />
               <text
                 x={95}
                 y={921}
                 textAnchor="middle"
-                fill="#066A70"
+                fill="var(--text-secondary)"
                 fontFamily="Inter, sans-serif"
                 fontSize="13"
                 fontWeight="700"
@@ -676,7 +689,7 @@ export function HallFloorPlan({
                 y1={185}
                 x2={VENUE_OPEN_SIDE_X}
                 y2={930}
-                stroke="#066A70"
+                stroke="var(--app-line-strong)"
                 strokeWidth={6}
                 strokeDasharray="14 8"
               />
@@ -684,7 +697,7 @@ export function HallFloorPlan({
                 x={1542}
                 y={558}
                 textAnchor="middle"
-                fill="#066A70"
+                fill="var(--text-secondary)"
                 fontFamily="Inter, sans-serif"
                 fontSize="14"
                 fontWeight="700"
@@ -735,6 +748,7 @@ export function HallFloorPlan({
                   <HallTableNode
                     key={table.id}
                     table={table}
+                    pulseKey={movedTableCue?.id === table.id ? movedTableCue.sequence : undefined}
                     slots={slotData?.slots ?? []}
                     occupiedCount={slotData?.occupiedCount ?? 0}
                     thermal={evaluation.warmthMap.tables[table.id]}
@@ -769,7 +783,8 @@ export function HallFloorPlan({
                         d={`M ${tether.x1} ${tether.y1} Q ${midX} ${midY} ${tether.x2} ${tether.y2}`}
                         fill="none"
                         stroke={tether.violated ? '#D3575B' : '#A8363B'}
-                        strokeWidth={tether.violated ? 5 : 2.2}
+                        strokeWidth={2}
+                        vectorEffect="non-scaling-stroke"
                         strokeDasharray={tether.violated ? undefined : '8 6'}
                         opacity={tether.violated ? 1 : 0.72}
                       />
@@ -777,7 +792,7 @@ export function HallFloorPlan({
                         <circle
                           cx={tether.x1}
                           cy={tether.y1 - 56}
-                          r={14}
+                          r={6}
                           fill="#D3575B"
                           stroke="#2B1A1C"
                           strokeWidth={2}
@@ -791,6 +806,10 @@ export function HallFloorPlan({
           </svg>
 
           {/* Table Hover Context Card */}
+          <div className="hall-floor__legend" aria-label="Map legend">
+            <span data-tone="ok">● OK</span><span data-tone="warn">● Needs attention</span>
+            <span data-tone="bad">● Rule broken</span>{overlays.draught && <span data-tone="info">┅ Draught zone</span>}
+          </div>
           {hoveredTable && hoveredSlotData && (
             <div className="hall-floor__hover-card" role="status" aria-live="polite">
               <div className="hall-floor__hover-title">

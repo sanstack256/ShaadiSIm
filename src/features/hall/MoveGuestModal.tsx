@@ -1,5 +1,5 @@
-import { useMemo } from 'react';
-import { CheckCircle2, UserMinus, XCircle } from 'lucide-react';
+import { useCallback, useId, useMemo, useState } from 'react';
+import { UserMinus } from 'lucide-react';
 import type {
   EvaluationResult,
   Guest,
@@ -37,6 +37,8 @@ export function MoveGuestModal({
   onConfirmMove,
   onUnseatGuest,
 }: MoveGuestModalProps) {
+  const choiceName = useId();
+  const [choice, setChoice] = useState<{ guestId: string; tableId: string } | null>(null);
   const currentSeat = guest ? plan.seats[guest.id] ?? null : null;
 
   const evaluatedTables = useMemo(() => {
@@ -65,10 +67,16 @@ export function MoveGuestModal({
     return list;
   }, [guest, plan, guests, tables, zones, evaluation.warmthMap.tables, atHour]);
 
+  const choices = evaluatedTables.filter(({ table, compat }) => compat.compatible && table.id !== currentSeat?.tableId);
+  const selected = (choice?.guestId === guest?.id
+    ? choices.find(({ table }) => table.id === choice?.tableId)
+    : undefined) ?? choices[0];
+  const close = useCallback(() => { setChoice(null); onClose(); }, [onClose]);
+
   return (
-    <Modal
+    <Modal appSize="standard"
       open={open && Boolean(guest)}
-      onClose={onClose}
+      onClose={close}
       title={guest ? `Move ${guest.name}` : 'Move Guest'}
       description={
         currentSeat
@@ -79,86 +87,44 @@ export function MoveGuestModal({
         <>
           {guest && currentSeat && (
             <Button
-              variant="secondary"
+              variant="danger"
               size="sm"
               leftIcon={<UserMinus size={15} aria-hidden="true" />}
               onClick={() => {
                 onUnseatGuest(guest.id);
-                onClose();
+                close();
               }}
             >
               Unseat guest
             </Button>
           )}
-          <Button variant="ghost" size="sm" onClick={onClose}>
+          <Button variant="ghost" size="sm" onClick={close}>
             Cancel
           </Button>
+          {guest && <Button size="md" disabled={!selected} onClick={() => {
+            if (!selected) return;
+            onConfirmMove(guest.id, selected.table.id);
+            close();
+          }}>Move {guest.name}</Button>}
         </>
       }
     >
-      {guest && (
-        <div
-          style={{
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 'var(--space-2)',
-            maxHeight: 380,
-            overflowY: 'auto',
-          }}
-        >
-          {evaluatedTables.map(({ table, compat, thermal }) => {
-            const isCurrent = currentSeat?.tableId === table.id;
-            return (
-              <div
-                key={table.id}
-                style={{
-                  padding: 'var(--space-3)',
-                  borderRadius: 'var(--r-input)',
-                  border: '1px solid var(--border-subtle)',
-                  backgroundColor: compat.compatible
-                    ? 'var(--bg-page)'
-                    : 'rgba(211, 87, 91, 0.1)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 'var(--space-3)',
-                }}
-              >
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                    <strong>{table.label ?? table.id}</strong>
-                    {thermal?.isWarm && <StatusChip variant="warm" label={`Warm ${thermal.warmthScore}`} />}
-                    {thermal?.isInDraught && <StatusChip variant="cold" label={`Draught ${thermal.draughtScore}`} />}
-                    {table.accessible && <StatusChip variant="wheelchair" label="Accessible" />}
-                  </div>
-                  <span style={{ fontSize: 'var(--t-micro)', color: 'var(--text-secondary)' }}>
-                    {compat.reason}
-                  </span>
-                </div>
-
-                <Button
-                  size="sm"
-                  variant={compat.compatible ? 'primary' : 'danger'}
-                  disabled={!compat.compatible || isCurrent}
-                  leftIcon={
-                    compat.compatible ? (
-                      <CheckCircle2 size={14} aria-hidden="true" />
-                    ) : (
-                      <XCircle size={14} aria-hidden="true" />
-                    )
-                  }
-                  onClick={() => {
-                    onConfirmMove(guest.id, table.id);
-                    onClose();
-                  }}
-                >
-                  {isCurrent ? 'Current' : compat.compatible ? 'Place here' : 'Blocked'}
-                </Button>
-              </div>
-            );
-          })}
-        </div>
-      )}
+      {guest && <div className="move-guest-choices" role="radiogroup" aria-label="Table choices">
+        {evaluatedTables.map(({ table, compat }) => {
+          const current = currentSeat?.tableId === table.id;
+          const checked = selected?.table.id === table.id;
+          return <label key={table.id} className="move-guest-choice" data-selected={checked}>
+            <input type="radio" name={choiceName} value={table.id} checked={checked}
+              disabled={!compat.compatible || current}
+              onChange={() => setChoice({ guestId: guest.id, tableId: table.id })} />
+            <span className="move-guest-choice__copy">
+              <strong>{table.label ?? table.id}</strong><span>{compat.reason}</span>
+            </span>
+            <StatusChip variant={current ? 'info' : compat.compatible ? 'valid' : 'violation'}
+              label={current ? 'Current' : compat.compatible ? 'Available' : 'Blocked'} />
+          </label>;
+        })}
+      </div>}
     </Modal>
   );
 }

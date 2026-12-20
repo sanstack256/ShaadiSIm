@@ -11,6 +11,7 @@ export interface ModalProps {
   readonly description?: string;
   readonly children: ReactNode;
   readonly footer?: ReactNode;
+  readonly appSize?: 'standard' | 'wide';
 }
 
 export function Modal({
@@ -20,7 +21,9 @@ export function Modal({
   description,
   children,
   footer,
+  appSize,
 }: ModalProps) {
+  const reduced = Boolean(appSize && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
   const titleId = useId();
   const descriptionId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -89,8 +92,8 @@ export function Modal({
           className="modal-backdrop"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: motionDurationSec.small }}
+          exit={appSize ? { opacity: 0, transition: { duration: reduced ? 0.001 : 0.12 } } : { opacity: 0 }}
+          transition={{ duration: reduced ? 0.001 : motionDurationSec.small }}
           onClick={(event) => {
             if (event.target === event.currentTarget) {
               onClose();
@@ -99,16 +102,16 @@ export function Modal({
         >
           <motion.div
             ref={dialogRef}
-            className="modal-dialog"
+            className="modal-dialog" data-app-size={appSize}
             role="dialog"
             aria-modal="true"
             aria-labelledby={titleId}
             aria-describedby={description ? descriptionId : undefined}
             tabIndex={-1}
-            initial={{ opacity: 0, scale: 0.96 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.98 }}
-            transition={motionSpring}
+            initial={appSize ? { opacity: 0, y: reduced ? 0 : 8 } : { opacity: 0, scale: 0.96 }}
+            animate={appSize ? { opacity: 1, y: 0 } : { opacity: 1, scale: 1 }}
+            exit={appSize ? { opacity: 0, transition: { duration: reduced ? 0.001 : 0.12 } } : { opacity: 0, scale: 0.98 }}
+            transition={appSize ? { duration: reduced ? 0.001 : 0.2, ease: [0.22, 1, 0.36, 1] } : motionSpring}
           >
             <div className="modal-dialog__header">
               <div>
@@ -131,7 +134,7 @@ export function Modal({
               </button>
             </div>
 
-            <div>{children}</div>
+            <div className={appSize ? "modal-dialog__body" : undefined}>{children}</div>
 
             {footer && <div className="modal-dialog__footer">{footer}</div>}
           </motion.div>

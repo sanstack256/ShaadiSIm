@@ -113,7 +113,7 @@ describe('Stage 2: Floor plan SVG & 400 distinct seat identities', () => {
     expect(screen.getByText(/CENTRAL ACCESSIBILITY AISLE/i)).toBeInTheDocument();
   });
 
-  it('defaults to Warmth and Draught overlays ON and toggles Accessibility and Feuds overlays', () => {
+  it('defaults to all overlays off and toggles each environmental overlay', () => {
     const { container } = renderHall('/hall');
     const overlayGroup = screen.getByRole('group', {
       name: /Environmental overlays/i,
@@ -123,16 +123,21 @@ describe('Stage 2: Floor plan SVG & 400 distinct seat identities', () => {
     const accessBtn = within(overlayGroup).getByRole('button', { name: /Accessibility/i });
     const feudsBtn = within(overlayGroup).getByRole('button', { name: /Feuds/i });
 
-    expect(warmthBtn).toHaveAttribute('aria-pressed', 'true');
-    expect(draughtBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(warmthBtn).toHaveAttribute('aria-pressed', 'false');
+    expect(draughtBtn).toHaveAttribute('aria-pressed', 'false');
     expect(accessBtn).toHaveAttribute('aria-pressed', 'false');
     expect(feudsBtn).toHaveAttribute('aria-pressed', 'false');
 
-    expect(container.querySelector('[data-overlay="warmth"]')).toBeInTheDocument();
-    expect(container.querySelector('[data-overlay="draught"]')).toBeInTheDocument();
+    expect(container.querySelector('[data-overlay="warmth"]')).not.toBeInTheDocument();
+    expect(container.querySelector('[data-overlay="draught"]')).not.toBeInTheDocument();
     expect(container.querySelector('[data-overlay="accessibility"]')).not.toBeInTheDocument();
     expect(container.querySelector('[data-overlay="feuds"]')).not.toBeInTheDocument();
 
+    for (const [button, overlay] of [[warmthBtn, 'warmth'], [draughtBtn, 'draught']] as const) {
+      fireEvent.click(button);
+      expect(button).toHaveAttribute('aria-pressed', 'true');
+      expect(container.querySelector(`[data-overlay="${overlay}"]`)).toBeInTheDocument();
+    }
     fireEvent.click(accessBtn);
     expect(accessBtn).toHaveAttribute('aria-pressed', 'true');
     expect(container.querySelector('[data-overlay="accessibility"]')).toBeInTheDocument();
@@ -323,17 +328,9 @@ describe('Stage 2: Manual seating, hard-constraint rejection, undo/redo, and sol
     fireEvent.click(moveBtn);
 
     const dialog = screen.getByRole('dialog');
-    expect(within(dialog).getByText(/Move Nandini Kapoor/i)).toBeInTheDocument();
-
-    // Pick first compatible table button ("Place here") inside modal
-    const tableChoices = within(dialog).getAllByRole('button', {
-      name: /Place here/i,
-    });
-    const firstChoice = tableChoices[0];
-    expect(firstChoice).toBeDefined();
-    if (firstChoice) {
-      fireEvent.click(firstChoice);
-    }
+    expect(dialog).toHaveAccessibleName('Move Nandini Kapoor');
+    expect(within(dialog).getByRole('radio', { checked: true })).toBeEnabled();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Move Nandini Kapoor' }));
 
     // Undo button should now be enabled with (1)
     const undoBtn = screen.getByRole('button', { name: /Undo \(1 available\)/i });
@@ -462,6 +459,7 @@ describe('Stage 2: Insights panel (Rules, Score, Why?), Warmth timeline, and Res
     const fixture = createDemoWeddingFixture();
     renderHall('/hall');
 
+    fireEvent.click(screen.getByText('Evening warmth timeline'));
     const slider = screen.getByRole('slider', {
       name: /Scrub evening warmth timeline between 7 PM and 11 PM/i,
     });

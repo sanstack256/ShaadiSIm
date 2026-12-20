@@ -9,17 +9,12 @@ import {
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ArrowRightLeft,
-  Cloud,
-  Flame,
-  History,
   PanelLeftClose,
   PanelLeftOpen,
   PanelRightClose,
   PanelRightOpen,
-  PlayCircle,
   Redo2,
   RotateCcw,
-  Settings,
   Sparkles,
   Undo2,
   UserPlus,
@@ -1206,36 +1201,22 @@ export function HallPage() {
       </div>
 
       <AppNav
+        variant="app"
         activeStage="hall"
-        rightSlot={
-          <div className="hall-nav-controls">
-            <StatusChip
-              variant={
-                rules.some((r) => r.kind === 'Hard rule' && r.status === 'fail')
-                  ? 'violation'
-                  : 'warm'
-              }
-              label={`Score ${evaluation.score}/100`}
-            />
-            <Button
-              variant={isDemoMode ? 'primary' : 'secondary'}
-              size="sm"
-              leftIcon={<PlayCircle size={15} aria-hidden="true" />}
-              onClick={toggleDemoMode}
-            >
-              {isDemoMode ? 'Exit Demo' : 'Demo Mode'}
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              aria-label="Open Hall settings"
-              leftIcon={<Settings size={15} aria-hidden="true" />}
-              onClick={() => setSettingsOpen(true)}
-            >
-              Settings
-            </Button>
-          </div>
-        }
+        demo={isDemoMode}
+        rightSlot={<span title="Overall plan quality: higher is better. Hard rules must all pass.">
+          <StatusChip variant={evaluation.hardViolationCount > 0 ? 'violation' : evaluation.score < 80 ? 'warm' : 'valid'}
+            label={`Score ${evaluation.score}/100`} />
+        </span>}
+        actions={[
+          { label: isDemoMode ? 'Exit Demo' : 'Demo Mode', onClick: toggleDemoMode },
+          { label: 'Settings', ariaLabel: 'Open Hall settings', onClick: () => setSettingsOpen(true) },
+          { label: 'AWS Stack', onClick: () => setArchitectureOpen(true) },
+          ...(persistedWedding && persistedWedding.activePlanVersion >= 1
+            ? [{ label: `History (v${persistedWedding.activePlanVersion})`, onClick: () => setVersionHistoryOpen(true) }]
+            : []),
+          { label: 'Back to Story', to: '/' },
+        ]}
       />
 
       <main
@@ -1605,34 +1586,6 @@ export function HallPage() {
                 </span>
               </Tooltip>
 
-              {persistedWedding && persistedWedding.activePlanVersion >= 1 && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  leftIcon={<History size={15} aria-hidden="true" />}
-                  onClick={() => setVersionHistoryOpen(true)}
-                >
-                  History (v{persistedWedding.activePlanVersion})
-                </Button>
-              )}
-
-              <Button
-                variant="ghost"
-                size="sm"
-                leftIcon={<Cloud size={15} aria-hidden="true" />}
-                onClick={() => setArchitectureOpen(true)}
-              >
-                AWS Stack
-              </Button>
-
-              <Button
-                variant="ghost"
-                size="sm"
-                leftIcon={<Flame size={15} aria-hidden="true" />}
-                onClick={() => navigate('/hall/sim')}
-              >
-                Simulator
-              </Button>
             </div>
           </section>
         </div>

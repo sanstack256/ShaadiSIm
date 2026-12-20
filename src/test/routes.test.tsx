@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 import { App } from '../App';
@@ -35,6 +35,7 @@ describe('Route resolution', () => {
   it('activates Demo Mode at /hall?demo=1', async () => {
     renderAt('/hall?demo=1');
     expect(await screen.findByText(/Demo Mode \(\?demo=1\)/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Open navigation menu' }));
     expect(screen.getByRole('button', { name: /Exit Demo/i })).toBeInTheDocument();
   });
 

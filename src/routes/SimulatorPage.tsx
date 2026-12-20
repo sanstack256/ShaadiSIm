@@ -374,6 +374,7 @@ export function SimulatorPage() {
       </div>
 
       <AppNav
+        variant="app"
         activeStage="simulator"
         rightSlot={
           <div className="sim-nav-actions">

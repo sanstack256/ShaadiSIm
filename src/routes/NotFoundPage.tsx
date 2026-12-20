@@ -7,7 +7,7 @@ export function NotFoundPage() {
 
   return (
     <div data-surface="app" style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
-      <AppNav activeStage="story" />
+      <AppNav variant="app" activeStage="story" />
       <main className="container" style={{ flex: 1 }}>
         <ErrorState
           characterId="chintu"

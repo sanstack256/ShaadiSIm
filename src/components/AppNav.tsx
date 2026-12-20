@@ -1,4 +1,5 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { AppJourneyNav } from './AppJourneyNav';
+import { useEffect, useState, type ReactNode, type ComponentProps } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import {
   BookOpen,
@@ -14,6 +15,9 @@ import { cn } from '../utils/cn';
 import './AppNav.css';
 
 export interface AppNavProps {
+  readonly variant?: 'app';
+  readonly actions?: ComponentProps<typeof AppJourneyNav>['actions'];
+  readonly demo?: boolean;
   readonly activeStage: JourneyStageId;
   readonly rightSlot?: ReactNode;
   readonly transparentAtTop?: boolean;
@@ -64,7 +68,14 @@ const JOURNEY_STEPS: readonly { readonly id: JourneyStageId; readonly label: str
   { id: 'simulator', label: 'Rehearse' },
 ];
 
-export function AppNav({
+export function AppNav(props: AppNavProps) {
+  if (props.variant === 'app') {
+    return <AppJourneyNav stage={props.activeStage} right={props.rightSlot} actions={props.actions} demo={props.demo} />;
+  }
+  return <StoryNav {...props} />;
+}
+
+function StoryNav({
   activeStage,
   rightSlot,
   transparentAtTop = false,

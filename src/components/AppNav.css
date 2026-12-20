@@ -6,6 +6,24 @@
   background-color: var(--bg-surface);
   border-bottom: 1px solid var(--border-subtle);
   box-shadow: var(--sh-1);
+  transition: background-color var(--d-small) var(--ease-out),
+    border-color var(--d-small) var(--ease-out),
+    box-shadow var(--d-small) var(--ease-out),
+    backdrop-filter var(--d-small) var(--ease-out);
+}
+
+.app-nav--transparent {
+  background-color: rgba(251, 247, 239, 0.35);
+  border-bottom-color: transparent;
+  box-shadow: none;
+  backdrop-filter: blur(6px);
+}
+
+.app-nav--scrolled {
+  background-color: rgba(255, 253, 248, 0.92);
+  border-bottom-color: var(--border-subtle);
+  box-shadow: var(--sh-1);
+  backdrop-filter: blur(14px);
 }
 
 .app-nav__inner {

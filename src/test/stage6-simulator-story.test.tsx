@@ -264,7 +264,8 @@ describe('Stage 6 Component: Interactive Chaos Simulator UI (/hall/sim)', () => 
 });
 
 describe('Stage 6 Component: Story-Driven Landing Page (/)', () => {
-  it('renders all 5 interactive character-led story beats, updates learned progress, and exposes AWS architecture', () => {
+  it('renders all 5 interactive character-led story beats, updates learned progress, and exposes AWS architecture', async () => {
+    window.scrollTo = vi.fn();
     render(
       <MemoryRouter initialEntries={['/']}>
         <ToastProvider>
@@ -277,7 +278,7 @@ describe('Stage 6 Component: Story-Driven Landing Page (/)', () => {
       screen.getByText(/Interactive Wedding Story · 0\/5 Rules Learned/i),
     ).toBeInTheDocument();
 
-    // Resolve Beat 1 (Kamla Dadi) and Beat 2 (Balbir & Prakash)
+    // Resolve Beat 1 (Kamla Dadi)
     fireEvent.click(
       screen.getByRole('button', { name: /Move Dadi Near Heater/i }),
     );
@@ -285,9 +286,15 @@ describe('Stage 6 Component: Story-Driven Landing Page (/)', () => {
       screen.getByText(/Rule learned: Elders stay warm/i),
     ).toBeInTheDocument();
 
-    fireEvent.click(
-      screen.getByRole('button', { name: /Separate Across the Hall/i }),
-    );
+    // Switch to Beat 2 (Balbir & Prakash) in pinned stage if active, then resolve it
+    const chapterTabs = screen.queryByRole('tablist', { name: /Story chapters/i });
+    if (chapterTabs) {
+      fireEvent.click(within(chapterTabs).getByRole('tab', { name: /02.*Feuds/i }));
+    }
+    const separateBtn = await screen.findByRole('button', {
+      name: /Separate Across the Hall/i,
+    });
+    fireEvent.click(separateBtn);
     expect(screen.getByText(/Rule learned: Keep apart/i)).toBeInTheDocument();
     expect(
       screen.getByText(/Interactive Wedding Story · 2\/5 Rules Learned/i),

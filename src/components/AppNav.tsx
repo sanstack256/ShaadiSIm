@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import {
   BookOpen,
@@ -16,6 +16,7 @@ import './AppNav.css';
 export interface AppNavProps {
   readonly activeStage: JourneyStageId;
   readonly rightSlot?: ReactNode;
+  readonly transparentAtTop?: boolean;
 }
 
 interface NavItem {
@@ -60,12 +61,36 @@ const JOURNEY_STEPS: readonly { readonly id: JourneyStageId; readonly label: str
   { id: 'simulator', label: 'Rehearse' },
 ];
 
-export function AppNav({ activeStage, rightSlot }: AppNavProps) {
+export function AppNav({
+  activeStage,
+  rightSlot,
+  transparentAtTop = false,
+}: AppNavProps) {
   const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
+
+  useEffect(() => {
+    if (!transparentAtTop) {
+      setScrolled(true);
+      return;
+    }
+    const handleScroll = () => {
+      setScrolled(window.scrollY > 36);
+    };
+    handleScroll();
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    return () => window.removeEventListener('scroll', handleScroll);
+  }, [transparentAtTop]);
 
   return (
-    <header className="app-nav">
+    <header
+      className={cn(
+        'app-nav',
+        transparentAtTop && !scrolled && 'app-nav--transparent',
+        transparentAtTop && scrolled && 'app-nav--scrolled',
+      )}
+    >
       <div className="container app-nav__inner">
         <Link
           to="/"

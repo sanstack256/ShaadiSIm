@@ -244,7 +244,27 @@ export function InsightsPanel({
             caption="/ 100"
           />
 
-          <p>Overall plan quality</p>
+          <div className="insights-score-header">
+            <p>Overall plan quality</p>
+            {evaluation.hardViolationCount > 0 && (() => {
+              const unseatedCount = evaluation.violations.filter(
+                (v) => v.code === 'UNSEATED_GUEST',
+              ).length;
+              const otherHardCount = evaluation.hardViolationCount - unseatedCount;
+              const penalty = evaluation.hardViolationCount * 20;
+              const reasonText =
+                otherHardCount === 0
+                  ? `${unseatedCount} unseated ${unseatedCount === 1 ? 'guest' : 'guests'} (−${penalty} penalty). Seat waiting guests to unlock the full score.`
+                  : unseatedCount === 0
+                    ? `${otherHardCount} hard ${otherHardCount === 1 ? 'violation' : 'violations'} (−${penalty} penalty). Resolve hard rules to unlock the full score.`
+                    : `${evaluation.hardViolationCount} hard violations (${unseatedCount} unseated, ${otherHardCount} rule ${otherHardCount === 1 ? 'conflict' : 'conflicts'}; −${penalty} penalty). Resolve them to unlock the full score.`;
+              return (
+                <p className="insights-score-penalty" role="status">
+                  Score capped: {reasonText}
+                </p>
+              );
+            })()}
+          </div>
           <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
             <ProgressBar
               value={evaluation.subscores.warmth}

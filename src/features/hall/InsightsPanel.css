@@ -171,6 +171,18 @@
 [data-surface="app"] #insights-panel-score { --score-tone: var(--st-ok); }
 [data-surface="app"] #insights-panel-score[data-score-tone="bad"] { --score-tone: var(--st-bad); }
 [data-surface="app"] #insights-panel-score[data-score-tone="warn"] { --score-tone: var(--st-warn); }
+[data-surface="app"] .insights-score-header { display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; width: 100%; }
+[data-surface="app"] .insights-score-penalty {
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--st-bad-bg);
+  color: var(--st-bad);
+  font-size: var(--app-t-caption, 12px);
+  line-height: 1.4;
+  font-weight: 500;
+  width: 100%;
+}
 @media (height < 1280px) { [data-surface="app"] .insights-cast-strip { display: none; } }
 @media (pointer: coarse) {
   [data-surface="app"] :is(.insights-coach summary,.insights-tabs,.insights-tabs__btn,.insights-why-box button) { min-height: 44px; }

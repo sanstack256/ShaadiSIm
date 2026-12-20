@@ -263,8 +263,8 @@ describe('Stage 6 Component: Interactive Chaos Simulator UI (/hall/sim)', () => 
   });
 });
 
-describe('Stage 6 Component: Story-Driven Landing Page (/)', () => {
-  it('renders all 5 interactive character-led story beats, updates learned progress, and exposes AWS architecture', async () => {
+describe('Stage 6 Component: Kinetic Experimental Landing Page (/)', () => {
+  it('renders the character-free 8-act kinetic homepage and truthful AWS architecture strip', () => {
     window.scrollTo = vi.fn();
     render(
       <MemoryRouter initialEntries={['/']}>
@@ -275,30 +275,21 @@ describe('Stage 6 Component: Story-Driven Landing Page (/)', () => {
     );
 
     expect(
-      screen.getByText(/Interactive Wedding Story · 0\/5 Rules Learned/i),
+      screen.getByRole('heading', {
+        level: 1,
+        name: /400 GUESTS\. 40 TABLES\. ONE BIG PROBLEM\./i,
+      }),
     ).toBeInTheDocument();
 
-    // Resolve Beat 1 (Kamla Dadi)
-    fireEvent.click(
-      screen.getByRole('button', { name: /Move Dadi Near Heater/i }),
-    );
-    expect(
-      screen.getByText(/Rule learned: Elders stay warm/i),
-    ).toBeInTheDocument();
+    // Character-free visual rule enforced on homepage
+    expect(document.querySelectorAll('[data-character-id]')).toHaveLength(0);
 
-    // Switch to Beat 2 (Balbir & Prakash) in pinned stage if active, then resolve it
-    const chapterTabs = screen.queryByRole('tablist', { name: /Story chapters/i });
-    if (chapterTabs) {
-      fireEvent.click(within(chapterTabs).getByRole('tab', { name: /02.*Feuds/i }));
-    }
-    const separateBtn = await screen.findByRole('button', {
-      name: /Separate Across the Hall/i,
-    });
-    fireEvent.click(separateBtn);
-    expect(screen.getByText(/Rule learned: Keep apart/i)).toBeInTheDocument();
-    expect(
-      screen.getByText(/Interactive Wedding Story · 2\/5 Rules Learned/i),
-    ).toBeInTheDocument();
+    // Verify all 5 seating laws appear
+    expect(screen.getByText(/Elders stay warm\./i)).toBeInTheDocument();
+    expect(screen.getByText(/Wheelchair aisles stay clear\./i)).toBeInTheDocument();
+    expect(screen.getByText(/Feuding guests stay apart\./i)).toBeInTheDocument();
+    expect(screen.getByText(/Families stay together where possible\./i)).toBeInTheDocument();
+    expect(screen.getByText(/Late RSVPs require minimal disruption\./i)).toBeInTheDocument();
 
     // Verify AWS Architecture strip is present and truthful
     const awsStrip = screen.getByLabelText(/AWS services powering ShaadiSim/i);

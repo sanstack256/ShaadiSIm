@@ -17,7 +17,7 @@ describe('Route resolution', () => {
     expect(
       screen.getByRole('heading', {
         level: 1,
-        name: /400 guests\. One draught\. Two uncles who will not share a table\./i,
+        name: /400 GUESTS\. 40 TABLES\. ONE BIG PROBLEM\./i,
       }),
     ).toBeInTheDocument();
   });

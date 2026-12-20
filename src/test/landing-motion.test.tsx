@@ -1,14 +1,34 @@
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  within,
-} from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../components';
 import { LandingPage } from '../routes/LandingPage';
+
+function mockMediaQueries(options: {
+  readonly reducedMotion?: boolean;
+  readonly finePointer?: boolean;
+}) {
+  const { reducedMotion = false, finePointer = true } = options;
+  Object.defineProperty(window, 'matchMedia', {
+    writable: true,
+    configurable: true,
+    value: vi.fn((query: string) => ({
+      matches: query.includes('prefers-reduced-motion')
+        ? reducedMotion
+        : query.includes('pointer: fine')
+          ? finePointer
+          : false,
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    })),
+  });
+}
 
 function renderLanding() {
   return render(
@@ -25,109 +45,137 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('Homepage Redesign: Motion Architecture & Editorial Storytelling', () => {
-  it('renders the cinematic hero, kinetic interlude, desktop pinned 5-chapter stage, animated pipeline, cast showcase, and chaos transition', async () => {
+describe('Experimental Kinetic Typography Homepage (GSAP + ScrollTrigger)', () => {
+  it('renders all 8 character-free kinetic acts on desktop, enables pinned & horizontal scenes, and cleans up ScrollTriggers on unmount', () => {
     Object.defineProperty(window, 'innerWidth', {
       writable: true,
       configurable: true,
       value: 1440,
     });
+    mockMediaQueries({ reducedMotion: false, finePointer: true });
     window.scrollTo = vi.fn();
 
-    renderLanding();
+    const { unmount } = renderLanding();
 
-    // Act 0: Hero masked headline remains accessible as a single coherent h1
+    // Non-negotiable visual rule: zero character illustrations or <img> elements on /
+    expect(document.querySelectorAll('[data-character-id]')).toHaveLength(0);
+    expect(document.querySelectorAll('img')).toHaveLength(0);
+
+    // Custom desktop cursor mounted on fine pointer
+    expect(screen.getByTestId('custom-cursor')).toBeInTheDocument();
+
+    // Act 01: Hero Typographic Explosion (accessible single h1 despite SplitText spans)
     expect(
       screen.getByRole('heading', {
         level: 1,
-        name: /400 guests\. One draught\. Two uncles who will not share a table\./i,
+        name: /400 GUESTS\. 40 TABLES\. ONE BIG PROBLEM\./i,
       }),
     ).toBeInTheDocument();
 
-    // Kinetic Typography Interlude
-    expect(
-      screen.getByLabelText(/Scale of the winter wedding seating challenge/i),
-    ).toBeInTheDocument();
-    expect(screen.getByText(/One very complicated family\./i)).toBeInTheDocument();
+    // Act 02: Desktop pinned 220vh Kinetic Numbers
+    expect(document.querySelector('[data-pinned-numbers="true"]')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'GUESTS' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'TABLES' })).toBeInTheDocument();
 
-    // Act 1: Desktop pinned 500vh story track active
-    const pinnedSection = document.querySelector('[data-pinned-story="true"]');
-    expect(pinnedSection).toBeInTheDocument();
-
-    // Resolve Beat 1 (Kamla Dadi) inside pinned stage
-    fireEvent.click(
-      screen.getByRole('button', { name: /Move Dadi Near Heater/i }),
-    );
+    // Act 03: Family Drama / Text Collision
+    expect(screen.getByText('TWO UNCLES.')).toBeInTheDocument();
+    expect(screen.getByText('ONE TABLE.')).toBeInTheDocument();
     expect(
-      screen.getByText(/Interactive Wedding Story · 1\/5 Rules Learned/i),
+      screen.getByRole('heading', { name: /ABSOLUTELY NOT\./i }),
     ).toBeInTheDocument();
 
-    // Jump to Chapter 02 via pinned stage tab and wait for AnimatePresence chapter transition
-    const chapterTabs = screen.getByRole('tablist', { name: /Story chapters/i });
-    fireEvent.click(within(chapterTabs).getByRole('tab', { name: /02.*Feuds/i }));
+    // Act 04: Desktop pinned Five Rules
+    expect(document.querySelector('[data-pinned-rules="true"]')).toBeInTheDocument();
+    expect(screen.getByText('Elders stay warm.')).toBeInTheDocument();
+    expect(screen.getByText('Wheelchair aisles stay clear.')).toBeInTheDocument();
+    expect(screen.getByText('Feuding guests stay apart.')).toBeInTheDocument();
     expect(
-      await screen.findByRole('button', { name: /Separate Across the Hall/i }),
+      screen.getByText('Families stay together where possible.'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('Late RSVPs require minimal disruption.'),
     ).toBeInTheDocument();
 
-    // Act 2: Interactive Animated Pipeline tabs
-    const pipelineTabs = screen.getByRole('tablist', {
-      name: /Intelligence pipeline stages/i,
+    // Act 05: Desktop Horizontal Scroll Transformation (300vw)
+    expect(document.querySelector('[data-horizontal-scene="pinned"]')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'THE PROBLEM.' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'THE SOLVER.' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'THE SOLUTION.' })).toBeInTheDocument();
+
+    // Act 06: Intelligence Reveal + Sequential Pipeline + AWS Modal
+    expect(
+      screen.getByRole('heading', { name: /NOT JUST SEATING\..*CONSTRAINT INTELLIGENCE\./i }),
+    ).toBeInTheDocument();
+    const pipeline = screen.getByRole('region', {
+      name: /Constraint solving pipeline/i,
     });
+    expect(within(pipeline).getByText('GUESTS')).toBeInTheDocument();
+    expect(within(pipeline).getByText('RULES')).toBeInTheDocument();
+    expect(within(pipeline).getByText('SOLVER')).toBeInTheDocument();
+    expect(within(pipeline).getByText('REPAIR')).toBeInTheDocument();
+    expect(within(pipeline).getByText('PLAN')).toBeInTheDocument();
+
     fireEvent.click(
-      within(pipelineTabs).getByRole('tab', {
-        name: /Immutable DynamoDB Versioning/i,
-      }),
+      screen.getByRole('button', { name: /Inspect AWS Architecture/i }),
     );
-    expect(screen.getByText('PLAN#v000002')).toBeInTheDocument();
-
-    // Act 3: Editorial Cast Showcase
-    const castList = screen.getByRole('list', { name: /Wedding characters/i });
-    fireEvent.click(within(castList).getByRole('button', { name: /Farah/i }));
-    expect(await screen.findByText('CAST 06 / 08')).toBeInTheDocument();
-
-    // Act 4: Dramatic Dark Control Room Chaos Transition
     expect(
-      screen.getByRole('heading', {
-        name: /What if everything goes wrong at 9:15 PM\?/i,
-      }),
+      screen.getByRole('dialog', { name: /ShaadiSim AWS Architecture/i }),
     ).toBeInTheDocument();
-    expect(document.querySelector('.cine-chaos[data-theme="night"]')).toBeInTheDocument();
 
-    // Finale CTA
+    // Act 07: Chaos Transition
     expect(
-      screen.getByRole('heading', {
-        name: /Ready\? The baraat is 2 hours away\./i,
-      }),
+      screen.getByRole('heading', { name: /EVERYTHING\s*WILL\s*GO WRONG\./i }),
     ).toBeInTheDocument();
+    expect(document.querySelector('.act-chaos[data-theme="night"]')).toBeInTheDocument();
+
+    // Act 08: Final CTA
+    expect(
+      screen.getByRole('heading', { name: /MAKE ROOM\.\s*FOR EVERYONE\./i }),
+    ).toBeInTheDocument();
+
+    // GSAP ScrollTriggers were registered during desktop mount and must cleanly revert on unmount
+    expect(ScrollTrigger.getAll().length).toBeGreaterThan(0);
+    unmount();
+    expect(ScrollTrigger.getAll()).toHaveLength(0);
   });
 
-  it('adapts the 5-chapter story cleanly into a non-pinned mobile layout below 1024px', () => {
+  it('adapts cleanly for mobile (390px) with non-pinned vertical layouts and native cursor', () => {
     Object.defineProperty(window, 'innerWidth', {
       writable: true,
       configurable: true,
       value: 390,
     });
+    mockMediaQueries({ reducedMotion: false, finePointer: false });
 
     renderLanding();
 
-    const adaptedSection = document.querySelector('[data-pinned-story="false"]');
-    expect(adaptedSection).toBeInTheDocument();
+    expect(screen.queryByTestId('custom-cursor')).not.toBeInTheDocument();
+    expect(document.querySelector('[data-pinned-numbers="false"]')).toBeInTheDocument();
+    expect(document.querySelector('[data-pinned-rules="false"]')).toBeInTheDocument();
+    expect(document.querySelector('[data-horizontal-scene="vertical"]')).toBeInTheDocument();
+    expect(document.querySelector('[data-magnetic-active="true"]')).not.toBeInTheDocument();
+  });
 
-    // All 5 chapters are immediately accessible without pinned scroll trapping
+  it('respects prefers-reduced-motion by disabling scrubbed pins, custom cursor, and magnetic pull while preserving all content', () => {
+    Object.defineProperty(window, 'innerWidth', {
+      writable: true,
+      configurable: true,
+      value: 1440,
+    });
+    mockMediaQueries({ reducedMotion: true, finePointer: true });
+
+    renderLanding();
+
+    expect(screen.queryByTestId('custom-cursor')).not.toBeInTheDocument();
+    expect(document.querySelector('[data-pinned-numbers="false"]')).toBeInTheDocument();
+    expect(document.querySelector('[data-pinned-rules="false"]')).toBeInTheDocument();
+    expect(document.querySelector('[data-horizontal-scene="vertical"]')).toBeInTheDocument();
+    expect(document.querySelector('[data-magnetic-active="true"]')).not.toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: /Move Dadi Near Heater/i }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole('button', { name: /Separate Across the Hall/i }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole('button', { name: /Clear Farah’s Aisle Route/i }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole('button', { name: /Let The Late Sharmas In/i }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole('button', { name: /Preview Chaos Recovery/i }),
+      screen.getByRole('heading', {
+        level: 1,
+        name: /400 GUESTS\. 40 TABLES\. ONE BIG PROBLEM\./i,
+      }),
     ).toBeInTheDocument();
   });
 });

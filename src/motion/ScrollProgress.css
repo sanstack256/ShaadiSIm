@@ -1,0 +1,146 @@
+/* Desktop fixed vertical progress rail (left: 22px, top: 50%, 2px × 150px) */
+.scroll-rail {
+  position: fixed;
+  left: 22px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: var(--z-sticky);
+  display: flex;
+  align-items: center;
+  gap: 0;
+  pointer-events: auto;
+}
+
+.scroll-rail__track {
+  position: relative;
+  width: 2px;
+  height: 150px;
+  border-radius: var(--r-pill);
+  background-color: rgba(107, 85, 88, 0.22);
+  overflow: hidden;
+}
+
+.scroll-rail--dark .scroll-rail__track {
+  background-color: rgba(181, 245, 244, 0.22);
+}
+
+.scroll-rail__fill {
+  position: absolute;
+  inset: 0;
+  background-color: var(--coral);
+  transform-origin: top center;
+  transform: scaleY(0);
+}
+
+.scroll-rail__markers {
+  position: relative;
+  height: 150px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  margin-left: -6px;
+}
+
+.scroll-rail__marker {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  padding: 0;
+  width: 24px;
+  height: 24px;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.scroll-rail__dot {
+  width: 7px;
+  height: 7px;
+  margin-left: 2px;
+  border-radius: 50%;
+  background-color: rgba(6, 106, 112, 0.35);
+  border: 1.5px solid rgba(6, 106, 112, 0.65);
+  transition:
+    width 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    margin-left 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 200ms ease,
+    border-color 200ms ease;
+}
+
+.scroll-rail--dark .scroll-rail__dot {
+  background-color: rgba(181, 245, 244, 0.28);
+  border-color: rgba(181, 245, 244, 0.6);
+}
+
+.scroll-rail__marker--active .scroll-rail__dot,
+.scroll-rail__marker:hover .scroll-rail__dot {
+  width: 11px;
+  height: 11px;
+  margin-left: 0;
+  background-color: var(--coral);
+  border-color: var(--coral);
+}
+
+.scroll-rail__label {
+  position: absolute;
+  left: 26px;
+  white-space: nowrap;
+  font-family: var(--font-ui);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 4px 10px;
+  border-radius: var(--r-pill);
+  background-color: var(--ink);
+  color: var(--cream);
+  opacity: 0;
+  transform: translateX(-8px);
+  pointer-events: none;
+  transition:
+    opacity 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.scroll-rail--dark .scroll-rail__label {
+  background-color: var(--cream);
+  color: var(--ink);
+}
+
+.scroll-rail__marker:hover .scroll-rail__label,
+.scroll-rail__marker:focus-visible .scroll-rail__label {
+  opacity: 1;
+  transform: translateX(0);
+}
+
+/* Compact mobile top progress indicator */
+.scroll-bar-mobile {
+  display: none;
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  z-index: calc(var(--z-sticky) + 2);
+  background-color: rgba(43, 26, 28, 0.1);
+  pointer-events: none;
+}
+
+.scroll-bar-mobile__fill {
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(90deg, var(--coral), var(--frost-700));
+  transform-origin: left center;
+  transform: scaleX(0);
+}
+
+@media (max-width: 1023px) {
+  .scroll-rail {
+    display: none;
+  }
+
+  .scroll-bar-mobile {
+    display: block;
+  }
+}

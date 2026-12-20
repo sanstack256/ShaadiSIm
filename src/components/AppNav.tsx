@@ -17,6 +17,7 @@ export interface AppNavProps {
   readonly activeStage: JourneyStageId;
   readonly rightSlot?: ReactNode;
   readonly transparentAtTop?: boolean;
+  readonly heroDark?: boolean;
 }
 
 interface NavItem {
@@ -65,6 +66,7 @@ export function AppNav({
   activeStage,
   rightSlot,
   transparentAtTop = false,
+  heroDark = false,
 }: AppNavProps) {
   const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -76,7 +78,7 @@ export function AppNav({
       return;
     }
     const handleScroll = () => {
-      setScrolled(window.scrollY > 36);
+      setScrolled(window.scrollY > 60);
     };
     handleScroll();
     window.addEventListener('scroll', handleScroll, { passive: true });
@@ -87,9 +89,12 @@ export function AppNav({
     <header
       className={cn(
         'app-nav',
+        transparentAtTop && 'app-nav--overlay',
         transparentAtTop && !scrolled && 'app-nav--transparent',
+        transparentAtTop && !scrolled && heroDark && 'app-nav--on-dark',
         transparentAtTop && scrolled && 'app-nav--scrolled',
       )}
+      data-nav-scrolled={scrolled ? 'true' : 'false'}
     >
       <div className="container app-nav__inner">
         <Link

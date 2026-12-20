@@ -10,6 +10,7 @@ Every external dependency and font used in ShaadiSim is listed below with its li
 | `react-dom` | React DOM renderer | MIT |
 | `react-router-dom` | Client-side SPA routing | MIT |
 | `framer-motion` | Accessible motion primitives (`prefers-reduced-motion` aware) | MIT |
+| `gsap` (`3.15.1`) | ScrollTrigger choreography, kinetic typography timelines, and interactive motion | GSAP Standard "no charge" license (https://gsap.com/standard-license) |
 | `lucide-react` | Accessible UI iconography | ISC |
 
 ## Development & Testing Dependencies

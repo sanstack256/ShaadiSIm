@@ -245,7 +245,7 @@ function LandingContent() {
       }}>
       <ScrollLock locked={architectureOpen} />
       <Preloader show={showIntro} />
-      <CustomCursor />
+      <CustomCursor scrollY={scrollY} />
       <Backdrop progress={scrollYProgress} />
       <a href="#main-content" className="sr-only landing-skip-link">
         Skip to main content
@@ -1131,7 +1131,7 @@ function LandingContent() {
         </section>
 
         {/* FINAL CONVERSION BAND */}
-        <section className="landing-cta-band">
+        <section className="landing-cta-band" data-cursor-tone="light">
           <StoryParticles kind="marigolds" count={24} parallax />
           <div className="container landing-cta-band__inner">
             <div className="landing-cta-band__copy">
@@ -1141,7 +1141,7 @@ function LandingContent() {
               <CharacterFigure landingMotion reduceMotion={reduce}
                 characterId="meera"
                 expression="happy"
-                size="sm"
+                size="lg"
                 alt="Meera smiling, ready to open the wedding hall"
               />
               </motion.div>

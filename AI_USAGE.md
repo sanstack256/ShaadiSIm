@@ -84,3 +84,4 @@ This file records AI tools used during the development of ShaadiSim, per Winter 
 ## Landing motion rebuild (2026-12-20)
 
 - **OpenAI Codex** rebuilt the five interactive story beats and their landing-only motion, optimized the existing portraits with Sharp, added Lenis scrolling, and updated the route and accessibility checks. Existing character illustrations were reused.
+- **OpenAI Codex** adjusted cursor contrast and resized Meera’s closing illustration after a visual review.
